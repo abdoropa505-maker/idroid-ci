@@ -828,8 +828,13 @@ final class Gpu {
         return w > 0 && h > 0 ? new int[]{w, h} : null;
     }
 
-    /** The probe's own log, kept short enough to read and paste from the setup screen. */
-    static String probeDetail(Context c, Probe outcome) {
+    /**
+     * The probe's own log, kept short enough to read and paste from the setup screen.
+     *
+     * cpuOffered says whether this screen offers to draw on the processor instead: the reason
+     * names that choice only when it is there to be made.
+     */
+    static String probeDetail(Context c, Probe outcome, boolean cpuOffered) {
         StringBuilder detail = new StringBuilder();
         List<String> kept = new ArrayList<>();
         // NO_HOST did not run the host or replace a log left by an earlier probe.
@@ -857,7 +862,7 @@ final class Gpu {
             }
         }
         // A refusal says which GPU it refused and why, before the log it was read from.
-        String reason = outcome == Probe.REFUSED ? GpuRefusal.reason(soc(), kept) : null;
+        String reason = outcome == Probe.REFUSED ? GpuRefusal.reason(soc(), kept, cpuOffered) : null;
         return outcome.name() + "\n" + (reason != null ? reason + "\n" : "") + (detail.length() == 0
                 ? c.getString(R.string.gpu_detail_missing) : detail.toString());
     }
