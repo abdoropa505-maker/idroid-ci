@@ -24,12 +24,25 @@ public class GpuRefusalTest {
             "vulkan_adapt: on: Vulkan 1.1 and 1.2 devices are shown as 1.3");
 
     private static void checkRefusedNamesTheDeviceAndTheReason() {
-        String reason = GpuRefusal.reason("MT6855", REFUSED);
+        String reason = GpuRefusal.reason("MT6855", REFUSED, true);
         if (reason == null) throw new AssertionError("no reason for a refused probe");
         if (!reason.contains("MT6855")) throw new AssertionError(reason);
         if (!reason.contains("the loader lists no physical device")) throw new AssertionError(reason);
         if (!reason.contains("libvulkan_freedreno.so")) throw new AssertionError(reason);
         if (!reason.contains("processor")) throw new AssertionError(reason);
+    }
+
+    private static void checkCpuSentenceOnlyWhenSetupOffersIt() {
+        String offered = GpuRefusal.reason("MT6855", REFUSED, true);
+        if (offered == null || !offered.contains("can draw on the processor"))
+            throw new AssertionError("Setup offers the choice and the sentence does not say it: " + offered);
+        String taken = GpuRefusal.reason("MT6855", REFUSED, false);
+        if (taken == null) throw new AssertionError("no reason when the choice is already made");
+        if (taken.contains("processor"))
+            throw new AssertionError("names a choice this screen does not offer: " + taken);
+        if (!taken.contains("MT6855")) throw new AssertionError("lost the device name: " + taken);
+        if (!taken.contains("the loader lists no physical device"))
+            throw new AssertionError("lost the reason: " + taken);
     }
 
     private static void checkTheGpuNameWinsWhenTheLogHasIt() {
@@ -38,7 +51,7 @@ public class GpuRefusalTest {
                 "vulkan_adapt: PowerVR Rogue GE8320: Vulkan 1.1.0, shown as 1.3",
                 "reims-vgpu: MTLCreateSystemDefaultDevice: metal2vulkan-runtime refused it "
                         + "(the device is below the runtime floor: it lacks VK_EXT_robustness2)");
-        String reason = GpuRefusal.reason("MT6855", lines);
+        String reason = GpuRefusal.reason("MT6855", lines, true);
         if (reason == null) throw new AssertionError("no reason");
         if (!reason.contains("PowerVR Rogue GE8320")) throw new AssertionError(reason);
         if (reason.contains("MT6855")) throw new AssertionError("named the chip instead of the GPU: " + reason);
@@ -48,7 +61,7 @@ public class GpuRefusalTest {
         String reason = GpuRefusal.reason("SM8750", Arrays.asList(
                 "vulkan_adapt: Adreno (TM: Vulkan 1.3.0, shown as 1.3",
                 "reims-vgpu: MTLCreateSystemDefaultDevice: metal2vulkan-runtime refused it "
-                        + "(no physical device)"));
+                        + "(no physical device)"), true);
         if (reason == null || !reason.contains("Adreno (TM)")) throw new AssertionError(reason);
         if (reason.contains("(TM,") || reason.contains("(TM,")) throw new AssertionError(reason);
         if (!reason.contains("can draw on the processor")) throw new AssertionError(reason);
@@ -58,19 +71,19 @@ public class GpuRefusalTest {
     private static void checkFloorIsNamed() {
         String reason = GpuRefusal.reason("SM8750", Arrays.asList(
                 "gpu-host: Vulkan through the device's own driver",
-                "reims-vgpu: the device is below the runtime floor: it lacks VK_EXT_robustness2"));
+                "reims-vgpu: the device is below the runtime floor: it lacks VK_EXT_robustness2"), true);
         if (reason == null || !reason.contains("below the runtime floor")) throw new AssertionError(reason);
         if (reason.contains("driver loaded")) throw new AssertionError("named a driver that never loaded: " + reason);
     }
 
     private static void checkNoDeviceWithoutRefusal() {
         String reason = GpuRefusal.reason("MT6855", Arrays.asList(
-                "gpu-host: no graphics device (status 5)"));
+                "gpu-host: no graphics device (status 5)"), true);
         if (reason == null || !reason.contains("found no graphics device")) throw new AssertionError(reason);
     }
 
     private static void checkNothingToSay() {
-        if (GpuRefusal.reason("SM8750", Collections.singletonList("gpu-host: the host is up")) != null)
+        if (GpuRefusal.reason("SM8750", Collections.singletonList("gpu-host: the host is up"), true) != null)
             throw new AssertionError("invented a reason for a probe that said nothing");
     }
 
@@ -84,6 +97,7 @@ public class GpuRefusalTest {
 
     public static void main(String[] args) {
         checkRefusedNamesTheDeviceAndTheReason();
+        checkCpuSentenceOnlyWhenSetupOffersIt();
         checkTheGpuNameWinsWhenTheLogHasIt();
         checkANameWithAParenthesisIsClosed();
         checkFloorIsNamed();

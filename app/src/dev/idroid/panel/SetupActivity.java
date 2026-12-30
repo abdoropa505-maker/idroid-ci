@@ -616,7 +616,7 @@ public final class SetupActivity extends Activity {
             if (unsupported) text(body, getString(R.string.gpu_required_report), 14, GREY);
             else if (allowed && Device.current(this) == Device.PHONE)
                 text(body, getString(R.string.gpu_camera_unavailable), 14, GREY);
-            String detail = Gpu.probeDetail(this, gpu);
+            String detail = Gpu.probeDetail(this, gpu, !allowed);
             text(body, detail, 14, GREY);
             Button copy = button(body, getString(R.string.gpu_copy), null);
             copy.setOnClickListener(v -> {

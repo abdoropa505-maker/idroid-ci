@@ -109,7 +109,7 @@ final class GpuRefusal {
      * The sentence to show above the probe's log, or null when the log does not say enough to
      * name a reason (the caller keeps the plain refusal message then).
      */
-    static String reason(String soc, List<String> lines) {
+    static String reason(String soc, List<String> lines, boolean cpuOffered) {
         String why = refusal(lines);
         if (why == null) return null;
         String loaded = driver(lines);
@@ -126,7 +126,9 @@ final class GpuRefusal {
         }
         if (loaded != null) out.append(". The driver loaded was ").append(loaded);
         // Drawing on the processor is a choice the setup offers and waits for, not something
-        // that has already happened.
+        // that has already happened: say it only on the screen that offers it. When the choice
+        // is already made, Setup shows no way to make it again, and this sentence would name a
+        // choice the screen does not offer.
         out.append(". iOS can draw on the processor instead, which is slower, and Setup waits for that choice.");
         return out.toString();
     }
