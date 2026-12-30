@@ -2032,8 +2032,17 @@ struct CreatorRecord {
   uint32_t uid;
   uint32_t gid;
 };
+// Control build: a spinlock that never recovers, as the first revision had it.
+struct NoRecoveryLock {
+  std::atomic<uint32_t> word{0};
+  void lock() {
+    while (word.exchange(1, std::memory_order_acquire)) {
+    }
+  }
+  void unlock() { word.store(0, std::memory_order_release); }
+};
 struct CreatorTable {
-  shm::Lock lock;
+  NoRecoveryLock lock;
   uint64_t clock;
   CreatorRecord slots[kCreatorSlots];
 };
