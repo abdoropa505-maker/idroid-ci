@@ -40,6 +40,8 @@ int main() {
     fclose(f);
   }
 
+  trap::init_ino_cache();
+
   struct stat st;
   if (stat(file.c_str(), &st) != 0) {
     perror("stat");
@@ -50,6 +52,12 @@ int main() {
   const char* guest = "/a/b/c/d/e/f/g/h/i/j/target";
   // What a lookup records: the file's guest path, so openbyid_np has a cached name for it.
   trap::record_inode_path(fsid, ino, guest);
+  char cached_probe[path::kMax];
+  const bool cached_ok = trap::lookup_inode_path(fsid, ino, cached_probe, sizeof cached_probe);
+  printf("cached path: %s (%s)\n", cached_ok ? cached_probe : "-", cached_ok ? "hit" : "miss");
+  char walk_probe[path::kMax];
+  const bool walk_ok = trap::find_inode_path(fsid, ino, walk_probe, sizeof walk_probe, guest);
+  printf("walk from the cached parent: %s\n", walk_ok ? walk_probe : "-");
 
   // The rename Foundation does: the file keeps its inode and gets another name in the same
   // directory, and the old name is a link by the time the inode is opened again.
