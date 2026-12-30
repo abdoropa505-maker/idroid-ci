@@ -707,6 +707,7 @@ static Owner link_owner(const char* host_path, int fd) {
 bool (*g_creator_of)(uint64_t, uint64_t, uint32_t, uint32_t*, uint32_t*) = nullptr;
 void (*g_note_creator)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t) = nullptr;
 void (*g_forget_creator)(uint64_t, uint64_t, uint32_t) = nullptr;
+void (*g_creator_lock_hold)() = nullptr;
 
 // Whether host_path is under the installed apps' directory: at the start of the guest's path,
 // so a tree of the same names deeper down is no installed app's.

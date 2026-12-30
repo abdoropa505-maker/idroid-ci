@@ -2083,6 +2083,10 @@ bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32
   return false;
 }
 
+void hold_creator_lock() {
+  if (g_creators) g_creators->lock.lock();  // never released: the caller is killed
+}
+
 void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
   if (!g_creators) return;
   shm::Hold hold(g_creators->lock);
@@ -4559,5 +4563,6 @@ void init_creator_table() {
   g_note_creator = trap::note_creator;
   g_creator_of = trap::creator_of;
   g_forget_creator = trap::forget_creator;
+  g_creator_lock_hold = trap::hold_creator_lock;
 }
 }  // namespace idroid::darwin

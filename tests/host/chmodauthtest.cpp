@@ -8,6 +8,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -180,6 +181,31 @@ int main() {
          proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
   close(static_cast<int>(sock));
   close(clock_fd);
+
+  // The records' lock comes back from a holder that died: the child takes it and is killed, and
+  // the parent's next record must not wait for it forever. A dead holder used to leave every
+  // other process spinning, so the deadline turns that into a recorded failure.
+  if (darwin::g_creator_lock_hold) {
+    const pid_t holder = fork();
+    if (holder == 0) {
+      darwin::g_creator_lock_hold();
+      for (;;) pause();  // the parent kills this process while it holds the lock
+    }
+    usleep(200000);
+    if (holder > 0) {
+      kill(holder, SIGKILL);
+      int held_status = 0;
+      waitpid(holder, &held_status, 0);
+    }
+    signal(SIGALRM, [](int) {
+      printf("FAIL the records' lock was not recovered from a dead holder\n");
+      _exit(1);
+    });
+    alarm(5);
+    darwin::g_note_creator(7, 8, S_IFSOCK, 501, 20);
+    alarm(0);
+    expect("the records' lock came back from a dead holder", 1, 1);
+  }
 
   close(owned_fd);
   close(table_fd);
