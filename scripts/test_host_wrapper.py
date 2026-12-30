@@ -17,6 +17,7 @@ TEST_GUEST_SH = REPO_ROOT / "scripts" / "test-guest.sh"
 TEST_HOST_SH = REPO_ROOT / "scripts" / "test-host.sh"
 
 EXPECTED_HOST_ORDER = [
+    "openbyidtest",
     "machotest",
     "loaderheadertest",
     "pathtest",
@@ -64,7 +65,6 @@ EXPECTED_HOST_ORDER = [
     "personatest",
     "semtest",
     "mutexslottest",
-    "openbyidtest",
     "sysvsemtest",
     "sysvshmtest",
     "codesigntest",
