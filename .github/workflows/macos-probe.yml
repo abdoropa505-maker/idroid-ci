@@ -1,0 +1,20 @@
+# Answers one question: can this repository get a GitHub-hosted macOS runner, which the guest
+# side of iDroid needs (xcrun clang with the iOS SDK). Nothing here tests iDroid.
+name: macos probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Which macOS and Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx clang --version
