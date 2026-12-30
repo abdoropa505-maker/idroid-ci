@@ -9,7 +9,6 @@
 // allowed for anyone holding the descriptor.
 //   scripts/test-host.sh
 #include <fcntl.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -19,12 +18,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <vector>
 
 #include "../../kernel/darwin.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
-#include "../../kernel/gen/trap_names.inc"
 #include "../../kernel/trap.h"
 
 namespace idroid {
@@ -47,22 +44,8 @@ void logf(const char* fmt, ...) {
 }
 }  // namespace idroid
 
-// bsd_fs.cpp's dispatcher, and the guest memory its path arguments point at (this test's own).
-namespace idroid::trap {
-bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out);
-bool copy_in(void* dst, uint64_t src, size_t n) {
-  memcpy(dst, reinterpret_cast<const void*>(src), n);
-  return true;
-}
-bool copy_out(uint64_t dst, const void* src, size_t n) {
-  memcpy(reinterpret_cast<void*>(dst), src, n);
-  return true;
-}
-}  // namespace idroid::trap
-
 using namespace idroid;
 using namespace idroid::trap;
-using namespace idroid::gen;
 
 static int failures;
 
@@ -207,86 +190,6 @@ int main() {
   unlink(other);
   close(fd);
   unlink(path);
-
-  // The mode is the owner's, through the dispatcher as through the call: a caller that is not
-  // the file's recorded owner is refused, and the owner itself is not.
-  {
-    char owned[512];
-    snprintf(owned, sizeof owned, "%s/owner-check", dir);
-    const int f = open(owned, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
-    if (f < 0) fatal("open %s: %s", owned, strerror(errno));
-    path::set_root(dir);
-    Ctx c{nullptr, nullptr};
-    Sys out;
-    const char* guest = "/owner-check";
-    uint64_t by_name[2] = {reinterpret_cast<uint64_t>(const_cast<char*>(guest)), 0600};
-    uint64_t by_fd[2] = {static_cast<uint64_t>(f), 0640};
-    check(darwin::set_owner(nullptr, f, 502, 20) == 0, "the file is recorded as 502's");
-    check(proc::assume_identity(501, 20) == 0, "the caller is 501");
-    check(fs_call(c, B_chmod, by_name, &out) && out.err == darwin::EPERM_,
-          "chmod on another user's file is EPERM");
-    check(fs_call(c, B_fchmod, by_fd, &out) && out.err == darwin::EPERM_,
-          "fchmod on another user's file is EPERM");
-    check(darwin::set_owner(nullptr, f, 501, 20) == 0, "the file is recorded as the caller's");
-    check(fs_call(c, B_chmod, by_name, &out) && out.err == 0,
-          "chmod on the caller's own file changes its mode");
-    check(fs_call(c, B_fchmod, by_fd, &out) && out.err == 0,
-          "fchmod on the caller's own file changes its mode");
-    check(proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone) == 0, "the caller returns to root");
-    close(f);
-    unlink(owned);
-    path::set_root("/");
-  }
-
-  // A full descriptor table must not take a mode change away: chmod authorizes and changes the
-  // name it resolved, and fchmod the descriptor it was given, each without a descriptor of its
-  // own to hold.
-  {
-    char chmod_path[512], fchmod_path[512];
-    snprintf(chmod_path, sizeof chmod_path, "%s/full-table-chmod", dir);
-    snprintf(fchmod_path, sizeof fchmod_path, "%s/full-table-fchmod", dir);
-    int cfd = open(chmod_path, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
-    int ffd = open(fchmod_path, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
-    if (cfd < 0 || ffd < 0) fatal("open under %s: %s", dir, strerror(errno));
-    close(cfd);
-    path::set_root(dir);
-
-    struct rlimit old_limit{};
-    if (getrlimit(RLIMIT_NOFILE, &old_limit) != 0) fatal("getrlimit: %s", strerror(errno));
-    struct rlimit low = old_limit;
-    if (low.rlim_cur > 64) low.rlim_cur = 64;
-    check(setrlimit(RLIMIT_NOFILE, &low) == 0, "a descriptor table of 64 entries");
-    std::vector<int> full;
-    for (;;) {
-      const int f = open("/dev/null", O_RDONLY);
-      if (f < 0) break;
-      full.push_back(f);
-    }
-    check(errno == EMFILE, "every descriptor is taken");
-
-    Ctx c{nullptr, nullptr};
-    Sys out;
-    const char* guest = "/full-table-chmod";
-    uint64_t chmod_args[2] = {reinterpret_cast<uint64_t>(const_cast<char*>(guest)), 0444};
-    check(fs_call(c, B_chmod, chmod_args, &out) && out.err == 0,
-          "chmod by name changes a mode with a full table");
-    uint64_t fchmod_args[2] = {static_cast<uint64_t>(ffd), 0400};
-    check(fs_call(c, B_fchmod, fchmod_args, &out) && out.err == 0,
-          "fchmod changes a mode with a full table");
-
-    for (int f : full) close(f);
-    check(setrlimit(RLIMIT_NOFILE, &old_limit) == 0, "the descriptor table is back");
-    uint32_t m = 0, u = 0, g = 0;
-    check(guest_state(ffd, &m, &u, &g) && m == 0400, "the guest sees the mode fchmod set");
-    close(ffd);
-    const int back = open(chmod_path, O_RDONLY);
-    check(back >= 0 && guest_state(back, &m, &u, &g) && m == 0444,
-          "the guest sees the mode chmod set");
-    if (back >= 0) close(back);
-    unlink(chmod_path);
-    unlink(fchmod_path);
-    path::set_root("/");
-  }
   if (failures) {
     printf("%d checks failed\n", failures);
     return 1;

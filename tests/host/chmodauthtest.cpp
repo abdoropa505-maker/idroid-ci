@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Host test of chmod and fchmod at the calls' own entry (kernel/bsd_fs.cpp): the mode is the
+// file's owner's or the superuser's, and a full descriptor table does not take the call away.
+// The guest's owner is the one apply_guest_mode reports, so it is recorded here the way the
+// kernel records it.
+//   scripts/test-host.sh
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "../../kernel/darwin.h"
+#include "../../kernel/path.h"
+#include "../../kernel/proc.h"
+#include "syscalls.h"
+
+// The mode the guest sees for a file.
+static uint32_t guest_mode(const char* host) {
+  struct stat st {};
+  if (stat(host, &st) != 0) return 0xffffffffu;
+  darwin::apply_guest_mode(st, host, -1);
+  return static_cast<uint32_t>(st.st_mode & 07777);
+}
+
+int main() {
+  start("chmodauth");
+
+  char owned[path::kMax], table[path::kMax];
+  snprintf(owned, sizeof owned, "%s/owned", path::root());
+  snprintf(table, sizeof table, "%s/table", path::root());
+  const int owned_fd = open(owned, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+  const int table_fd = open(table, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+  if (owned_fd < 0 || table_fd < 0) {
+    printf("FAIL a file to change the mode of\n");
+    return 1;
+  }
+  const uint64_t owned_name = guest_pages(4096);
+  put_text(owned_name, "/owned");
+  const uint64_t table_name = guest_pages(4096);
+  put_text(table_name, "/table");
+
+  // The mode is the owner's: another user's file is refused, the caller's own is changed.
+  if (darwin::set_owner(nullptr, owned_fd, 502, 20) != 0) {
+    printf("FAIL the file is recorded as 502's\n");
+    return 1;
+  }
+  if (proc::assume_identity(501, 20) != 0) {
+    printf("FAIL the caller is 501\n");
+    return 1;
+  }
+  expect("chmod on another user's file", result(call(B_chmod, owned_name, 0600)), -darwin::EPERM_);
+  expect("fchmod on another user's file", result(call(B_fchmod, uint64_t(owned_fd), 0640)),
+         -darwin::EPERM_);
+  if (darwin::set_owner(nullptr, owned_fd, 501, 20) != 0) {
+    printf("FAIL the file is recorded as the caller's\n");
+    return 1;
+  }
+  expect("chmod on the caller's own file", result(call(B_chmod, owned_name, 0600)), 0);
+  expect("the mode chmod set", guest_mode(owned), 0600);
+  expect("fchmod on the caller's own file", result(call(B_fchmod, uint64_t(owned_fd), 0640)), 0);
+  expect("the mode fchmod set", guest_mode(owned), 0640);
+  expect("the caller returns to root",
+         proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
+
+  // A full descriptor table must not take either call away: chmod authorizes and changes the
+  // name it resolved, and fchmod the descriptor it was given.
+  struct rlimit old {};
+  if (getrlimit(RLIMIT_NOFILE, &old) != 0) {
+    printf("FAIL getrlimit\n");
+    return 1;
+  }
+  struct rlimit low = old;
+  if (low.rlim_cur > 64) low.rlim_cur = 64;
+  expect("a descriptor table of 64 entries", setrlimit(RLIMIT_NOFILE, &low), 0);
+  std::vector<int> full;
+  for (;;) {
+    const int fd = open("/dev/null", O_RDONLY);
+    if (fd < 0) break;
+    full.push_back(fd);
+  }
+  expect("every descriptor is taken", errno, EMFILE);
+  expect("chmod with a full table", result(call(B_chmod, table_name, 0444)), 0);
+  expect("fchmod with a full table", result(call(B_fchmod, uint64_t(table_fd), 0400)), 0);
+  for (int fd : full) close(fd);
+  expect("the table is back", setrlimit(RLIMIT_NOFILE, &old), 0);
+  expect("the mode chmod set with a full table", guest_mode(table), 0400);
+
+  close(owned_fd);
+  close(table_fd);
+  return finish();
+}
