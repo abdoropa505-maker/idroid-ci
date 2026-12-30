@@ -27,6 +27,38 @@ permissions:
   contents: read
 
 jobs:
+  # A test whose only dependency is a plain class needs neither aapt2 nor an APK: the manifest
+  # and the resources are not part of what it checks, and building them first can fail on a
+  # branch for reasons the test would never see.
+  jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo || github.repository }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
+          fetch-depth: 1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Plain JVM tests
+        run: |
+          set -e
+          T=build/jvm-tests
+          mkdir -p "$T"
+          PAIRS="app/src/dev/idroid/panel/GpuRefusal.java:tests/android/GpuRefusalTest.java:dev.idroid.panel.GpuRefusalTest"
+          ran=0
+          for pair in $PAIRS; do
+            src="$(echo "$pair" | cut -d: -f1)"; tst="$(echo "$pair" | cut -d: -f2)"; cls="$(echo "$pair" | cut -d: -f3)"
+            if [ ! -f "$src" ] || [ ! -f "$tst" ]; then echo "not on this branch: $tst"; continue; fi
+            javac --release 8 -d "$T" "$src" "$tst"
+            java -cp "$T" "$cls"
+            ran=$((ran+1))
+          done
+          echo "plain JVM tests run: $ran"
+
   java:
     runs-on: ubuntu-latest
     timeout-minutes: 30
