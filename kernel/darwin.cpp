@@ -723,7 +723,9 @@ void lock_creators(CreatorTable& t) {
 void unlock_creators(CreatorTable& t) { t.lock.store(0, std::memory_order_release); }
 }  // namespace
 
-void use_creator_table(CreatorTable* table) { g_creators = table; }
+// Control build: the records stay in this process's memory, as the first design had them.
+static CreatorTable g_local_creators;
+void use_creator_table(CreatorTable*) { g_creators = &g_local_creators; }
 
 void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
   if (!g_creators) return;
