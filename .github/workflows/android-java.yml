@@ -79,6 +79,7 @@ jobs:
           # screen builds: they compile against the app's classes alone and need no device.
           TESTS="
           tests/host/GamepadAudioTest.java
+          tests/host/IpaPayloadTest.java
           tests/host/GamepadInputTest.java
           tests/host/GamepadPairingTest.java
           tests/host/GamepadRumbleTest.java
@@ -92,6 +93,10 @@ jobs:
           tests/android/SendActivityStreamTest.java
           tests/android/TvRemoteTest.java
           "
+          # A branch that does not carry one of these files yet still runs the rest of them.
+          PRESENT=""
+          for f in $TESTS; do [ -f "$f" ] && PRESENT="$PRESENT $f"; done
+          TESTS="$PRESENT"
           echo "test sources: $(echo $TESTS | wc -w)"
           javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $TESTS
           pass=0; fail=0; FAILED=""
