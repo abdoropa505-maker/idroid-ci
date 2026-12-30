@@ -56,7 +56,11 @@ jobs:
           O=build/apk
           mkdir -p "$O/classes" "$O/hidden-classes" "$O/gen"
           "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
+          # The package name lives in app/build.gradle.kts (namespace), not in the manifest.
+          PKG="$(grep -m1 -o 'namespace *= *"[^"]*"' app/build.gradle.kts | sed 's/.*"\\(.*\\)"/\\1/')"
+          [ -n "$PKG" ] || PKG=dev.idroid.panel
           "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml \
+            --rename-manifest-package "$PKG" \
             --java "$O/gen" --version-code 1 --version-name 0.0-ci "$O/res.zip"
           if [ -d app/hidden-api ]; then
             javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
