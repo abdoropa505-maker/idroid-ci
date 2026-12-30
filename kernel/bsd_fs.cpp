@@ -3186,17 +3186,9 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       bool rmd = isat && (a[2] & (d::AT_REMOVEDIR_ | d::AT_REMOVEDIR_DATALESS_));
       if (rmd) ILOG(kLoad, "rmdir %s by pid %d", hp, proc::self_pid());
       if (holds_fold_mount(hp)) { *out = Sys::fail(d::EBUSY_); return true; }
-      struct stat gone_st{};
-      const bool tracked = !rmd && stat(hp, &gone_st) == 0 &&
-                           (S_ISSOCK(gone_st.st_mode) || S_ISFIFO(gone_st.st_mode));
       const EventFile gone(fsevents::kDelete, hp);
       *out = rmd ? host(rmdir(hp)) : unlink_file(hp);
       if (!out->err) {
-        // The node is gone: its recorded owner would otherwise be left for an inode that is
-        // reused later, so drop it here.
-        if (tracked)
-          d::forget_creator(gone_st.st_dev, gone_st.st_ino,
-                            S_ISSOCK(gone_st.st_mode) ? S_IFSOCK : S_IFIFO);
         path::maybe_invalidate_sys_cache_host(hp);
         gone.post();
       }
@@ -3786,14 +3778,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       VolumePlaces places(hp);
       if (d::is_read_only_host_path(hp)) { *out = Sys::fail(d::EROFS_); return true; }
       *out = host(mkfifo(hp, static_cast<mode_t>(a[isat ? 2 : n == B_mkfifo_extended ? 3 : 1])));
-      if (!out->err) {
-        // A FIFO carries no user xattr either: record the guest that made it, as a bound
-        // socket is recorded, so it may set its own mode.
-        struct stat made{};
-        if (stat(hp, &made) == 0)
-          d::note_creator(made.st_dev, made.st_ino, S_IFIFO, proc::cred().euid, proc::cred().egid);
-        event_created(hp);
-      }
+      if (!out->err) event_created(hp);
       return true;
     }
     case B_pathconf: case B_fpathconf: {
