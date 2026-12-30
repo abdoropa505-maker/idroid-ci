@@ -1,0 +1,39 @@
+# Checks out tiann/iDroid at a ref and runs its host tests on arm64 Linux.
+# No iDroid code lives here; the tests are the repository's own.
+name: Host tests (arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'tiann/iDroid ref to check out (branch, tag or commit SHA)'
+        required: true
+        default: 'main'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      IDROID_TARGET: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tiann/iDroid
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
+          fetch-depth: 1
+
+      - name: Toolchain
+        run: |
+          uname -srm
+          getconf PAGESIZE
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential python3 >/dev/null
+          c++ --version | head -1
+
+      - name: Host tests
+        run: scripts/test-host.sh
