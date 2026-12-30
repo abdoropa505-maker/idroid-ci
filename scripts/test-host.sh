@@ -60,6 +60,7 @@ PREBUILT_TESTS="
 "
 
 HOST_TESTS="
+  openbyidtest
   machotest
   loaderheadertest
   pathtest
@@ -194,7 +195,6 @@ HOST_TESTS="
   qosnicetest
   pthreadcanceltest
   stacklayouttest
-  openbyidtest
 "
 
 have_prebuilt_tests() {
