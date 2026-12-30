@@ -47,9 +47,17 @@ int main() {
     perror("stat");
     return 1;
   }
-  const int32_t fsid = static_cast<int32_t>(st.st_dev);
   const uint64_t ino = static_cast<uint64_t>(st.st_ino);
   const char* guest = "/a/b/c/d/e/f/g/h/i/j/target";
+  // The number the kernel answers with for this file: its volume's, from the mount table, not
+  // the host's st_dev.
+  char guest_host[path::kMax];
+  if (path::resolve(guest, true, guest_host) != 0) {
+    perror("resolve");
+    return 1;
+  }
+  const int32_t fsid = trap::volume_dev(guest_host);
+  printf("volume dev %#x for %s\n", fsid, guest);
   // What a lookup records: the file's guest path, so openbyid_np has a cached name for it.
   trap::record_inode_path(fsid, ino, guest);
   char cached_probe[path::kMax];
@@ -103,7 +111,12 @@ int main() {
     perror("stat deep");
     return 1;
   }
-  const int32_t fsid2 = static_cast<int32_t>(st.st_dev);
+  char deep_host[path::kMax];
+  if (path::resolve("/k/l/m/n/o/p/q/r/s/t/leaf", true, deep_host) != 0) {
+    perror("resolve deep");
+    return 1;
+  }
+  const int32_t fsid2 = trap::volume_dev(deep_host);
   const uint64_t ino2 = static_cast<uint64_t>(st.st_ino);
   trap::record_inode_path(fsid2, ino2, "/k/l/m/n/o/p/q/r/s/t/leaf");
   // The whole directory becomes a link to an empty one, and the file moves with it.
