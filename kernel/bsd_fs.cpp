@@ -2095,13 +2095,15 @@ void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
 }
 }  // namespace
 
+namespace darwin {
 void init_creator_table() {
   if (g_creators) return;
   g_creators = shm::make<CreatorTable>();
-  d::g_note_creator = note_creator;
-  d::g_creator_of = creator_of;
-  d::g_forget_creator = forget_creator;
+  g_note_creator = note_creator;
+  g_creator_of = creator_of;
+  g_forget_creator = forget_creator;
 }
+}  // namespace darwin
 
 void init_ino_cache() {
   if (!g_ino_cache) g_ino_cache = shm::make<InoCache>();
@@ -2109,7 +2111,7 @@ void init_ino_cache() {
   if (!g_symlink_modes) g_symlink_modes = shm::make<SymlinkModeTable>();
   // The guest owner of a socket or a FIFO this kernel made: shared, because each guest is its
   // own process, and allocated here so it is there before the first fork.
-  init_creator_table();
+  d::init_creator_table();
   if (!g_volumes) g_volumes = new (shm::alloc(sizeof(Volumes))) Volumes();
   d::g_read_only_folders = read_only_folders;
   d::g_on_attached_volume = on_attached_volume;
