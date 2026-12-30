@@ -5806,7 +5806,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       if (!root && fd < 0 && stale) {
         if (find_inode_path(fsid, ino, guest, sizeof guest,
                             cached && !link_rejected ? guest : nullptr)) {
-          fd = try_open(guest, &err, &stale);
+          fd = try_open(guest, &err, &stale, &walked_link);
         } else {
           ILOG(kMissing, "openbyid_np dev %#x ino %llu: not seen", fsid, (unsigned long long)ino);
           err = d::ENOENT_;
