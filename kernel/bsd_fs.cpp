@@ -2095,15 +2095,6 @@ void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
 }
 }  // namespace
 
-namespace darwin {
-void init_creator_table() {
-  if (g_creators) return;
-  g_creators = shm::make<CreatorTable>();
-  ::idroid::darwin::g_note_creator = note_creator;
-  ::idroid::darwin::g_creator_of = creator_of;
-  ::idroid::darwin::g_forget_creator = forget_creator;
-}
-}  // namespace darwin
 
 void init_ino_cache() {
   if (!g_ino_cache) g_ino_cache = shm::make<InoCache>();
@@ -4558,3 +4549,15 @@ Sys fsetattrlist_fd(int fd, uint64_t alist, uint64_t buf, size_t size, uint64_t 
 }
 
 }  // namespace idroid::trap
+
+namespace idroid::darwin {
+// Installs the three hooks above into darwin's, which apply_guest_mode reads: the table and its
+// lock live here because this file owns the shared arena.
+void init_creator_table() {
+  if (g_creators) return;
+  g_creators = shm::make<CreatorTable>();
+  g_note_creator = note_creator;
+  g_creator_of = creator_of;
+  g_forget_creator = forget_creator;
+}
+}  // namespace idroid::darwin
