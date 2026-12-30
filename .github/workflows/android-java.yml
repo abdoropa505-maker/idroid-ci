@@ -75,8 +75,8 @@ jobs:
           CP="$CLASSES:$ANDROID_JAR"
           T=build/java-tests
           mkdir -p "$T"
-          # The tests the project's own APK workflow runs: they compile against the app's classes
-          # alone, need no device, and are the ones its build has been checked with.
+          # The tests the project's own APK workflow runs, plus the refusal sentence the setup
+          # screen builds: they compile against the app's classes alone and need no device.
           TESTS="
           tests/host/GamepadAudioTest.java
           tests/host/GamepadInputTest.java
@@ -86,6 +86,7 @@ jobs:
           tests/host/KeyboardUsageTest.java
           tests/host/MouseStateTest.java
           tests/android/GpuDriverTest.java
+          tests/android/GpuRefusalTest.java
           tests/android/ExitArchiveTest.java
           tests/android/SendActivityTest.java
           tests/android/SendActivityStreamTest.java
