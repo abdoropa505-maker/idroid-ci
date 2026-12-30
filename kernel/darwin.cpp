@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <unistd.h>
 
 #include "path.h"
@@ -702,6 +703,71 @@ static Owner link_owner(const char* host_path, int fd) {
   return default_owner(parent, -1);
 }
 
+namespace {
+// Linux gives a socket and a FIFO no user xattrs, so the guest owner of a node this kernel
+// created cannot be stored on the node. It is remembered here by (device, inode, type): only
+// those numbers and the owner are kept, never a pointer, so an unlinked node leaves nothing to
+// dereference. The entry is dropped when the node is unlinked, and the least recently used one
+// is reused when the table is full, so creating a node never fails for want of a slot.
+struct CreatorSlot {
+  uint64_t dev;
+  uint64_t ino;
+  uint32_t type;
+  uint32_t uid;
+  uint32_t gid;
+  uint64_t used_at;  // 0: free
+};
+constexpr size_t kCreatorSlots = 256;
+CreatorSlot g_creators[kCreatorSlots];
+uint64_t g_creator_clock;
+std::mutex g_creator_lock;
+}  // namespace
+
+void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
+  std::lock_guard<std::mutex> guard(g_creator_lock);
+  size_t slot = 0;
+  for (size_t i = 0; i < kCreatorSlots; ++i) {
+    CreatorSlot& s = g_creators[i];
+    if (!s.used_at) { slot = i; break; }
+    if (s.dev == dev && s.ino == ino && s.type == type) {
+      s.uid = uid;
+      s.gid = gid;
+      s.used_at = ++g_creator_clock;
+      return;
+    }
+    if (s.used_at < g_creators[slot].used_at) slot = i;
+  }
+  CreatorSlot& s = g_creators[slot];
+  s.dev = dev;
+  s.ino = ino;
+  s.type = type;
+  s.uid = uid;
+  s.gid = gid;
+  s.used_at = ++g_creator_clock;
+}
+
+bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid) {
+  std::lock_guard<std::mutex> guard(g_creator_lock);
+  for (const CreatorSlot& s : g_creators) {
+    if (s.used_at && s.dev == dev && s.ino == ino && s.type == type) {
+      if (uid) *uid = s.uid;
+      if (gid) *gid = s.gid;
+      return true;
+    }
+  }
+  return false;
+}
+
+void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
+  std::lock_guard<std::mutex> guard(g_creator_lock);
+  for (CreatorSlot& s : g_creators) {
+    if (s.used_at && s.dev == dev && s.ino == ino && s.type == type) {
+      s.used_at = 0;
+      return;
+    }
+  }
+}
+
 // Whether host_path is under the installed apps' directory: at the start of the guest's path,
 // so a tree of the same names deeper down is no installed app's.
 static bool in_app_bundles(const char* host_path) {
@@ -836,9 +902,19 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
       // Linux forbids user.* xattrs on symlinks, sockets, and FIFOs (set_owner ignores
       // EPERM for them), so inherit the parent directory's guest owner instead of defaulting
       // to root outside the home directory.
-      const Owner def = (S_ISLNK(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISFIFO(st.st_mode))
-                            ? link_owner(host_path, fd)
-                            : default_owner(host_path, fd);
+      Owner def;
+      uint32_t creator_uid = 0, creator_gid = 0;
+      const uint32_t type = S_ISSOCK(st.st_mode) ? S_IFSOCK : S_ISFIFO(st.st_mode) ? S_IFIFO : 0;
+      if (type && creator_of(st.st_dev, st.st_ino, type, &creator_uid, &creator_gid)) {
+        // This kernel created the node: the guest that created it owns it, so it may set the
+        // mode of its own socket or FIFO even where Linux keeps no owner on the node.
+        def = {creator_uid, creator_gid};
+      } else if (S_ISLNK(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISFIFO(st.st_mode)) {
+        // A node created before this was recorded, or one the kernel did not create.
+        def = link_owner(host_path, fd);
+      } else {
+        def = default_owner(host_path, fd);
+      }
       st.st_uid = def.uid;
       st.st_gid = def.gid;
     }

@@ -138,6 +138,14 @@ struct Owner {
   uint32_t uid, gid;
 };
 Owner default_owner(const char* host_path, int fd = -1);
+// The guest owner of a socket or a FIFO this kernel created, which Linux cannot keep on the
+// node itself (it gives those no user xattrs). Kept by (device, inode, type) with the
+// creator's uid and gid: apply_guest_mode answers with it, so the creator may set the mode of
+// its own node while any other guest is still refused. A node with no entry keeps the
+// directory-owner answer it had before.
+void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid);
+bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid);
+void forget_creator(uint64_t dev, uint64_t ino, uint32_t type);
 // Guest file owner (kept in an xattr; the host's is the App's). A new file is its creator's.
 // Only default_owner's pair is left unrecorded, and on a Mac only where it is root's; any other
 // pair is recorded, so a file keeps its owner when it moves.

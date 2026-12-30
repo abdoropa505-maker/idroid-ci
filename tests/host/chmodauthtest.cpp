@@ -27,6 +27,30 @@ static uint32_t guest_mode(const char* host) {
   return static_cast<uint32_t>(st.st_mode & 07777);
 }
 
+// Binds a local socket at a guest path, the way the guest does: Darwin's address layout is a
+// length, the family as 1, then the path.
+static bool bind_socket_in(uint64_t* fd_out, const char* guest_path) {
+  const uint64_t addr = guest_pages(4096);
+  char* raw = reinterpret_cast<char*>(addr);
+  const size_t n = strlen(guest_path) + 1;
+  raw[0] = static_cast<char>(2 + n);
+  raw[1] = 1;  // AF_UNIX as Darwin spells it
+  memcpy(raw + 2, guest_path, n);
+  const long long s = result(call(B_socket, 1 /*AF_UNIX*/, 1 /*SOCK_STREAM*/, 0));
+  if (s < 0) {
+    printf("FAIL a socket: %lld\n", s);
+    return false;
+  }
+  *fd_out = static_cast<uint64_t>(s);
+  const long long r = result(call(B_bind, *fd_out, addr, 2 + n));
+  if (r != 0) {
+    printf("FAIL bind %s: %lld\n", guest_path, r);
+    close(static_cast<int>(*fd_out));
+    return false;
+  }
+  return true;
+}
+
 int main() {
   start("chmodauth");
 
@@ -89,6 +113,42 @@ int main() {
   for (int fd : full) close(fd);
   expect("the table is back", setrlimit(RLIMIT_NOFILE, &old), 0);
   expect("the mode chmod set with a full table", guest_mode(table), 0400);
+
+  // A socket and a FIFO carry no owner on Linux, so the kernel records the guest that made the
+  // node. That guest may set its own node's mode even in a directory another guest owns, and a
+  // third guest is still refused. The Clock bridges bind exactly there and close the server when
+  // the mode cannot be set.
+  char clock[path::kMax];
+  snprintf(clock, sizeof clock, "%s/clock", path::root());
+  if (mkdir(clock, 0755) != 0) {
+    printf("FAIL the shared directory\n");
+    return 1;
+  }
+  const int clock_fd = open(clock, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (clock_fd < 0) {
+    printf("FAIL the shared directory's descriptor\n");
+    return 1;
+  }
+  if (darwin::set_owner(clock, clock_fd, 502, 20) != 0) {
+    printf("FAIL the shared directory is 502's\n");
+    return 1;
+  }
+  expect("the caller is 501", proc::assume_identity(501, 20), 0);
+  uint64_t sock = 0;
+  if (!bind_socket_in(&sock, "/clock/clock.sock")) return 1;
+  const uint64_t sock_name = guest_pages(4096);
+  put_text(sock_name, "/clock/clock.sock");
+  expect("chmod on the socket the caller bound", result(call(B_chmod, sock_name, 0666)), 0);
+  char sock_host[path::kMax];
+  snprintf(sock_host, sizeof sock_host, "%s/clock/clock.sock", path::root());
+  expect("the mode the creator set on its socket", guest_mode(sock_host), 0666);
+  expect("the caller is 503", proc::assume_identity(503, 20), 0);
+  expect("chmod on another guest's socket", result(call(B_chmod, sock_name, 0600)),
+         -darwin::EPERM_);
+  expect("the caller returns to root",
+         proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
+  close(static_cast<int>(sock));
+  close(clock_fd);
 
   close(owned_fd);
   close(table_fd);
