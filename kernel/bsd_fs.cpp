@@ -2099,9 +2099,9 @@ namespace darwin {
 void init_creator_table() {
   if (g_creators) return;
   g_creators = shm::make<CreatorTable>();
-  g_note_creator = note_creator;
-  g_creator_of = creator_of;
-  g_forget_creator = forget_creator;
+  ::idroid::darwin::g_note_creator = note_creator;
+  ::idroid::darwin::g_creator_of = creator_of;
+  ::idroid::darwin::g_forget_creator = forget_creator;
 }
 }  // namespace darwin
 
