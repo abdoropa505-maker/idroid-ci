@@ -2018,14 +2018,98 @@ void reset_volume_uuid_cache_after_fork() {
   for (CachedVolUuid& e : g_vol_uuid_cache) e = {};
 }
 
+namespace {
+// The guest owner of a socket or a FIFO this kernel made, by (device, inode, type): Linux keeps
+// no user xattr on those nodes, so the record is here instead. It lives in the shared arena
+// because every guest is its own process, and it is locked with shm::Lock, which takes over from
+// a holder that died instead of leaving every other process waiting for it.
+constexpr size_t kCreatorSlots = 1024;
+struct CreatorRecord {
+  uint64_t dev;
+  uint64_t ino;
+  uint64_t used_at;  // 0: free
+  uint32_t type;
+  uint32_t uid;
+  uint32_t gid;
+};
+struct CreatorTable {
+  shm::Lock lock;
+  uint64_t clock;
+  CreatorRecord slots[kCreatorSlots];
+};
+CreatorTable* g_creators = nullptr;
+
+void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
+  if (!g_creators) return;
+  shm::Hold hold(g_creators->lock);
+  CreatorTable& t = *g_creators;
+  size_t slot = kCreatorSlots;
+  size_t oldest = 0;
+  for (size_t i = 0; i < kCreatorSlots; ++i) {
+    CreatorRecord& r = t.slots[i];
+    if (!r.used_at) { slot = i; break; }
+    if (r.dev == dev && r.ino == ino && r.type == type) {
+      r.uid = uid;
+      r.gid = gid;
+      r.used_at = ++t.clock;
+      return;
+    }
+    if (r.used_at < t.slots[oldest].used_at) oldest = i;
+  }
+  // Full: the least recently used record goes. This is a bound, not a guarantee: a live node
+  // can still lose its record to 1024 newer ones, and the node then reads as the directory's.
+  if (slot == kCreatorSlots) slot = oldest;
+  CreatorRecord& r = t.slots[slot];
+  r.dev = dev;
+  r.ino = ino;
+  r.type = type;
+  r.uid = uid;
+  r.gid = gid;
+  r.used_at = ++t.clock;
+}
+
+bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid) {
+  if (!g_creators) return false;
+  shm::Hold hold(g_creators->lock);
+  CreatorTable& t = *g_creators;
+  for (CreatorRecord& r : t.slots) {
+    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
+      if (uid) *uid = r.uid;
+      if (gid) *gid = r.gid;
+      r.used_at = ++t.clock;  // in use, so it is not the next one evicted
+      return true;
+    }
+  }
+  return false;
+}
+
+void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
+  if (!g_creators) return;
+  shm::Hold hold(g_creators->lock);
+  for (CreatorRecord& r : g_creators->slots) {
+    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
+      r.used_at = 0;
+      return;
+    }
+  }
+}
+}  // namespace
+
+void init_creator_table() {
+  if (g_creators) return;
+  g_creators = shm::make<CreatorTable>();
+  d::g_note_creator = note_creator;
+  d::g_creator_of = creator_of;
+  d::g_forget_creator = forget_creator;
+}
+
 void init_ino_cache() {
   if (!g_ino_cache) g_ino_cache = shm::make<InoCache>();
   if (!g_attr_stripes) g_attr_stripes = shm::make<AttrStripe>(kAttrStripes + kNameStripes);
   if (!g_symlink_modes) g_symlink_modes = shm::make<SymlinkModeTable>();
   // The guest owner of a socket or a FIFO this kernel made: shared, because each guest is its
   // own process, and allocated here so it is there before the first fork.
-  static d::CreatorTable* creator_table = nullptr;
-  if (!creator_table) d::use_creator_table(creator_table = shm::make<d::CreatorTable>());
+  init_creator_table();
   if (!g_volumes) g_volumes = new (shm::alloc(sizeof(Volumes))) Volumes();
   d::g_read_only_folders = read_only_folders;
   d::g_on_attached_volume = on_attached_volume;
@@ -3202,7 +3286,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         // The node is gone: its recorded owner would otherwise be left for an inode that is
         // reused later, so drop it here.
         if (tracked)
-          d::forget_creator(gone_st.st_dev, gone_st.st_ino,
+          if (d::g_forget_creator) d::g_forget_creator(gone_st.st_dev, gone_st.st_ino,
                             S_ISSOCK(gone_st.st_mode) ? S_IFSOCK : S_IFIFO);
         path::maybe_invalidate_sys_cache_host(hp);
         gone.post();
@@ -3802,7 +3886,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         // socket is recorded, so it may set its own mode.
         struct stat made{};
         if (stat(hp, &made) == 0)
-          d::note_creator(made.st_dev, made.st_ino, S_IFIFO, proc::cred().euid, proc::cred().egid);
+          if (d::g_note_creator) d::g_note_creator(made.st_dev, made.st_ino, S_IFIFO, proc::cred().euid, proc::cred().egid);
         event_created(hp);
       }
       return true;

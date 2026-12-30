@@ -3242,7 +3242,8 @@ static void note_bound_socket(const Address& addr) {
   if (!path[0]) return;
   struct stat st{};
   if (stat(path, &st) != 0 || !S_ISSOCK(st.st_mode)) return;
-  darwin::note_creator(st.st_dev, st.st_ino, S_IFSOCK, proc::cred().euid, proc::cred().egid);
+  if (darwin::g_note_creator)
+    darwin::g_note_creator(st.st_dev, st.st_ino, S_IFSOCK, proc::cred().euid, proc::cred().egid);
 }
 
 Sys bind_guest(int fd, Address& addr) {

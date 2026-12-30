@@ -704,84 +704,9 @@ static Owner link_owner(const char* host_path, int fd) {
   return default_owner(parent, -1);
 }
 
-namespace {
-// The records live in the shared arena (darwin.h CreatorTable) because each guest is its own
-// Linux process: a node one process creates has to read the same in the next. The lock word is
-// in that shared memory too, so one process writing keeps the others out; a scan of 256 records
-// is short, and a waiter yields rather than burning its slice if the writer was preempted.
-CreatorTable* g_creators = nullptr;
-
-void lock_creators(CreatorTable& t) {
-  for (unsigned spins = 0;; ++spins) {
-    uint32_t free_word = 0;
-    if (t.lock.compare_exchange_weak(free_word, 1u, std::memory_order_acquire))
-      return;
-    if (spins > 32) sched_yield();
-  }
-}
-
-void unlock_creators(CreatorTable& t) { t.lock.store(0, std::memory_order_release); }
-}  // namespace
-
-void use_creator_table(CreatorTable* table) { g_creators = table; }
-
-void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
-  if (!g_creators) return;
-  CreatorTable& t = *g_creators;
-  lock_creators(t);
-  size_t slot = 0;
-  for (size_t i = 0; i < kCreatorSlots; ++i) {
-    CreatorRecord& r = t.slots[i];
-    if (!r.used_at) { slot = i; break; }
-    if (r.dev == dev && r.ino == ino && r.type == type) {
-      r.uid = uid;
-      r.gid = gid;
-      r.used_at = ++t.clock;
-      unlock_creators(t);
-      return;
-    }
-    if (r.used_at < t.slots[slot].used_at) slot = i;
-  }
-  CreatorRecord& r = t.slots[slot];
-  r.dev = dev;
-  r.ino = ino;
-  r.type = type;
-  r.uid = uid;
-  r.gid = gid;
-  r.used_at = ++t.clock;
-  unlock_creators(t);
-}
-
-bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid) {
-  if (!g_creators) return false;
-  CreatorTable& t = *g_creators;
-  lock_creators(t);
-  bool found = false;
-  for (CreatorRecord& r : t.slots) {
-    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
-      if (uid) *uid = r.uid;
-      if (gid) *gid = r.gid;
-      r.used_at = ++t.clock;  // a record in use is not the one the next node evicts
-      found = true;
-      break;
-    }
-  }
-  unlock_creators(t);
-  return found;
-}
-
-void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
-  if (!g_creators) return;
-  CreatorTable& t = *g_creators;
-  lock_creators(t);
-  for (CreatorRecord& r : t.slots) {
-    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
-      r.used_at = 0;
-      break;
-    }
-  }
-  unlock_creators(t);
-}
+bool (*g_creator_of)(uint64_t, uint64_t, uint32_t, uint32_t*, uint32_t*) = nullptr;
+void (*g_note_creator)(uint64_t, uint64_t, uint32_t, uint32_t, uint32_t) = nullptr;
+void (*g_forget_creator)(uint64_t, uint64_t, uint32_t) = nullptr;
 
 // Whether host_path is under the installed apps' directory: at the start of the guest's path,
 // so a tree of the same names deeper down is no installed app's.
@@ -920,7 +845,7 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
       Owner def;
       uint32_t creator_uid = 0, creator_gid = 0;
       const uint32_t type = S_ISSOCK(st.st_mode) ? S_IFSOCK : S_ISFIFO(st.st_mode) ? S_IFIFO : 0;
-      if (type && creator_of(st.st_dev, st.st_ino, type, &creator_uid, &creator_gid)) {
+      if (type && g_creator_of && g_creator_of(st.st_dev, st.st_ino, type, &creator_uid, &creator_gid)) {
         // This kernel created the node: the guest that created it owns it, so it may set the
         // mode of its own socket or FIFO even where Linux keeps no owner on the node.
         def = {creator_uid, creator_gid};

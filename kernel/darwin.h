@@ -145,28 +145,17 @@ Owner default_owner(const char* host_path, int fd = -1);
 // its own node while any other guest is still refused. A node with no entry keeps the
 // directory-owner answer it had before.
 //
-// Every guest is its own Linux process, so the records live in the shared arena and every
-// process maps them at the same address: a node one process creates must read the same in the
-// next, or the creator's own socket looks like the directory's and its owner is refused.
-struct CreatorRecord {
-  uint64_t dev;
-  uint64_t ino;
-  uint64_t used_at;  // 0: free
-  uint32_t type;
-  uint32_t uid;
-  uint32_t gid;
-};
-inline constexpr size_t kCreatorSlots = 256;
-struct CreatorTable {
-  std::atomic<uint32_t> lock{0};  // 1 while one process writes a record
-  uint64_t clock;
-  CreatorRecord slots[kCreatorSlots];
-};
-// Installed once, before any fork (kernel/bsd_fs.cpp init_ino_cache).
-void use_creator_table(CreatorTable* table);
-void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid);
-bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid);
-void forget_creator(uint64_t dev, uint64_t ino, uint32_t type);
+// Every guest is its own Linux process, so the records live in the shared arena, which only
+// kernel/bsd_fs.cpp maps: it installs these three when it starts, and a program that links
+// darwin.cpp alone (a host test) leaves them null and keeps the directory-owner answer.
+extern bool (*g_creator_of)(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid,
+                            uint32_t* gid);
+extern void (*g_note_creator)(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid,
+                              uint32_t gid);
+extern void (*g_forget_creator)(uint64_t dev, uint64_t ino, uint32_t type);
+// Allocates the shared table and installs the three above (kernel/bsd_fs.cpp, once, before any
+// fork). A host test calls it the way the kernel does.
+void init_creator_table();
 // Guest file owner (kept in an xattr; the host's is the App's). A new file is its creator's.
 // Only default_owner's pair is left unrecorded, and on a Mac only where it is root's; any other
 // pair is recorded, so a file keeps its owner when it moves.

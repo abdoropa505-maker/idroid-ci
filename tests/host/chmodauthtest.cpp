@@ -59,7 +59,7 @@ int main() {
   snprintf(owned, sizeof owned, "%s/owned", path::root());
   snprintf(table, sizeof table, "%s/table", path::root());
   // The table the kernel allocates in init_ino_cache(), here as the kernel does it.
-  darwin::use_creator_table(shm::make<darwin::CreatorTable>());
+  darwin::init_creator_table();
   const int owned_fd = open(owned, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
   const int table_fd = open(table, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
   if (owned_fd < 0 || table_fd < 0) {
