@@ -192,6 +192,39 @@ int main() {
     }
   }
 
+  {
+    // chmod_denied: XNU's vnode_authattr rule for a mode change (chmod(2), fchmod(2)).
+    struct ModeCase {
+      const char* name;
+      uint32_t euid, file_uid;
+      bool in_group, owner_recorded, allowed;
+      uint32_t mode;
+    };
+    const ModeCase modes[] = {
+        {"chmod: the owner sets its own mode", 501, 501, false, true, true, 0600},
+        {"chmod: another app's file is refused", 501, 502, false, true, false, 0600},
+        {"chmod: the superuser changes any file", 0, 502, false, true, true, 0600},
+        {"chmod: set-group-ID needs the file's group", 501, 501, false, true, false, 02755},
+        {"chmod: set-group-ID with the file's group", 501, 501, true, true, true, 02755},
+        {"chmod: a symbolic link's own mode is the caller's", 501, 502, false, false, true, 0600},
+        {"chmod: a symbolic link still needs the group for set-group-ID", 501, 502, false, false,
+         false, 02755},
+        {"chmod: a socket or FIFO takes its creator's mode", 501, 502, false, false, true, 0600},
+        {"chmod: another app's file keeps its set-user-ID bit off", 501, 502, false, true, false, 04755},
+        {"chmod: the owner sets its own set-user-ID bit", 501, 501, false, true, true, 04755},
+    };
+    for (const ModeCase& c : modes) {
+      const bool allowed =
+          !cred::chmod_denied(c.euid, c.file_uid, c.in_group, c.mode, c.owner_recorded);
+      if (allowed == c.allowed) {
+        printf("ok %s\n", c.name);
+      } else {
+        printf("FAIL %s\n", c.name);
+        ++failures;
+      }
+    }
+  }
+
   if (failures) {
     printf("credtest: %d failed\n", failures);
     return 1;
