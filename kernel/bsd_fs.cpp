@@ -3316,28 +3316,43 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       if (as_dir && stat(hp, &dst) == 0 && !S_ISDIR(dst.st_mode)) { *out = Sys::fail(d::ENOTDIR_); return true; }
       if (sandbox::host_path_denied(hp, true)) { *out = Sys::fail(d::EPERM_); return true; }
       // The file is held from here to the change, as setattrlist holds it: a name given to another
-      // file meanwhile cannot have that file's mode changed with this one's permission. A read-only
-      // volume answers EROFS before anyone is authorized, as set_guest_mode did.
+      // file meanwhile cannot have that file's mode changed with this one's permission. A full
+      // descriptor table must not take chmod away, and then the name is authorized and changed as
+      // it is, the way setattrlist did before it held the file. A read-only volume answers EROFS
+      // before anyone is authorized, as set_guest_mode did.
       const int held = open(hp, O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW) |
                                     (as_dir ? O_DIRECTORY : 0));
-      if (held < 0) { *out = Sys::fail(d::err(errno)); return true; }
-      if (d::is_read_only_fd(held)) { close(held); *out = Sys::fail(d::EROFS_); return true; }
+      const bool held_denied = held < 0 && (errno == EMFILE || errno == ENFILE);
+      if (held < 0 && !held_denied) { *out = Sys::fail(d::err(errno)); return true; }
+      if (held >= 0 ? d::is_read_only_fd(held) : d::is_read_only_host_path(hp)) {
+        if (held >= 0) close(held);
+        *out = Sys::fail(d::EROFS_);
+        return true;
+      }
       char held_path[32];
-      path::format_proc_self_fd(held_path, sizeof held_path, held);
+      if (held >= 0) path::format_proc_self_fd(held_path, sizeof held_path, held);
       struct stat st;
-      if (fstat(held, &st) != 0) { const int fe = errno; close(held); *out = Sys::fail(d::err(fe)); return true; }
-      d::apply_guest_mode(st, held_path, -1);
+      const int sres = held >= 0 ? fstat(held, &st) : (follow ? stat(hp, &st) : lstat(hp, &st));
+      if (sres != 0) {
+        const int fe = errno;
+        if (held >= 0) close(held);
+        *out = Sys::fail(d::err(fe));
+        return true;
+      }
+      d::apply_guest_mode(st, held >= 0 ? held_path : hp, -1, follow);
       const proc::Cred& cr = proc::cred();
       const uint32_t new_mode = static_cast<uint32_t>(a[isat ? 2 : 1]);
       if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode,
                              chmod_owner_recorded(st))) {
-        close(held);
+        if (held >= 0) close(held);
         *out = Sys::fail(d::EPERM_);
         return true;
       }
-      const int r = S_ISLNK(st.st_mode) ? d::set_guest_mode(nullptr, held, new_mode, false)
-                                        : d::set_guest_mode(held_path, -1, new_mode, true);
-      close(held);
+      const int r = held >= 0
+                        ? (S_ISLNK(st.st_mode) ? d::set_guest_mode(nullptr, held, new_mode, false)
+                                               : d::set_guest_mode(held_path, -1, new_mode, true))
+                        : d::set_guest_mode(hp, -1, new_mode, follow);
+      if (held >= 0) close(held);
       *out = r ? Sys::fail(r) : Sys::ok();
       return true;
     }
@@ -3367,6 +3382,16 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         if (held >= 0) close(held);
         *out = Sys::fail(d::EPERM_);
         return true;
+      }
+      // Without a held reference the caller's descriptor may be closed and its number given to
+      // another file since it was authorized: the change goes to the file the authorization saw,
+      // or to none.
+      if (held < 0) {
+        struct stat again;
+        if (fstat(target, &again) != 0 || again.st_dev != st.st_dev || again.st_ino != st.st_ino) {
+          *out = Sys::fail(d::EBADF_);
+          return true;
+        }
       }
       const int r = S_ISLNK(st.st_mode) ? d::set_guest_mode(nullptr, target, new_mode, false)
                                         : d::set_guest_mode(held_path, -1, new_mode, true);
