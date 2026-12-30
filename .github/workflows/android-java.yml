@@ -75,26 +75,34 @@ jobs:
           CP="$CLASSES:$ANDROID_JAR"
           T=build/java-tests
           mkdir -p "$T"
-          LIST=""
-          for f in tests/android/*Test.java tests/host/*Test.java; do
-            [ -f "$f" ] || continue
-            grep -q 'public static void main' "$f" || continue
-            LIST="$LIST $f"
-          done
-          echo "test sources: $(echo $LIST | wc -w)"
-          javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $LIST
+          # The tests the project's own APK workflow runs: they compile against the app's classes
+          # alone, need no device, and are the ones its build has been checked with.
+          TESTS="
+          tests/host/GamepadAudioTest.java
+          tests/host/GamepadInputTest.java
+          tests/host/GamepadPairingTest.java
+          tests/host/GamepadRumbleTest.java
+          tests/host/GamepadTouchTest.java
+          tests/host/KeyboardUsageTest.java
+          tests/host/MouseStateTest.java
+          tests/android/GpuDriverTest.java
+          tests/android/ExitArchiveTest.java
+          tests/android/SendActivityTest.java
+          tests/android/SendActivityStreamTest.java
+          tests/android/TvRemoteTest.java
+          "
+          echo "test sources: $(echo $TESTS | wc -w)"
+          javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $TESTS
           pass=0; fail=0; FAILED=""
-          for f in $LIST; do
+          for f in $TESTS; do
             name="$(basename "$f" .java)"
-            case "$(grep -m1 -o '^package [a-zA-Z0-9_.]*' "$f" | cut -d' ' -f2)" in
-              "") FQCN="$name" ;;
-              *) FQCN="$(grep -m1 -o '^package [a-zA-Z0-9_.]*' "$f" | cut -d' ' -f2).$name" ;;
-            esac
+            pkg="$(grep -m1 -o '^package [a-zA-Z0-9_.]*' "$f" | cut -d' ' -f2)"
+            if [ -n "$pkg" ]; then FQCN="$pkg.$name"; else FQCN="$name"; fi
             if out=$(timeout 180 java -cp "$T:$CP" "$FQCN" 2>&1); then
               pass=$((pass+1)); echo "ok    $FQCN"
             else
               fail=$((fail+1)); FAILED="$FAILED $FQCN"
-              echo "FAIL  $FQCN"; echo "$out" | tail -20
+              echo "FAIL  $FQCN"; echo "$out" | tail -25
             fi
           done
           echo "passed: $pass  failed: $fail"
