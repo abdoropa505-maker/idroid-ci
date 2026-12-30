@@ -4,6 +4,7 @@
 #pragma once
 #include <sys/types.h>
 #include <cerrno>
+#include <atomic>
 #include <cstdint>
 #include <time.h>
 
@@ -143,6 +144,26 @@ Owner default_owner(const char* host_path, int fd = -1);
 // creator's uid and gid: apply_guest_mode answers with it, so the creator may set the mode of
 // its own node while any other guest is still refused. A node with no entry keeps the
 // directory-owner answer it had before.
+//
+// Every guest is its own Linux process, so the records live in the shared arena and every
+// process maps them at the same address: a node one process creates must read the same in the
+// next, or the creator's own socket looks like the directory's and its owner is refused.
+struct CreatorRecord {
+  uint64_t dev;
+  uint64_t ino;
+  uint64_t used_at;  // 0: free
+  uint32_t type;
+  uint32_t uid;
+  uint32_t gid;
+};
+inline constexpr size_t kCreatorSlots = 256;
+struct CreatorTable {
+  std::atomic<uint32_t> lock{0};  // 1 while one process writes a record
+  uint64_t clock;
+  CreatorRecord slots[kCreatorSlots];
+};
+// Installed once, before any fork (kernel/bsd_fs.cpp init_ino_cache).
+void use_creator_table(CreatorTable* table);
 void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid);
 bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid);
 void forget_creator(uint64_t dev, uint64_t ino, uint32_t type);

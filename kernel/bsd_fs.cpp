@@ -2022,6 +2022,10 @@ void init_ino_cache() {
   if (!g_ino_cache) g_ino_cache = shm::make<InoCache>();
   if (!g_attr_stripes) g_attr_stripes = shm::make<AttrStripe>(kAttrStripes + kNameStripes);
   if (!g_symlink_modes) g_symlink_modes = shm::make<SymlinkModeTable>();
+  // The guest owner of a socket or a FIFO this kernel made: shared, because each guest is its
+  // own process, and allocated here so it is there before the first fork.
+  static d::CreatorTable* creator_table = nullptr;
+  if (!creator_table) d::use_creator_table(creator_table = shm::make<d::CreatorTable>());
   if (!g_volumes) g_volumes = new (shm::alloc(sizeof(Volumes))) Volumes();
   d::g_read_only_folders = read_only_folders;
   d::g_on_attached_volume = on_attached_volume;

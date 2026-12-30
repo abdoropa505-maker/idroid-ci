@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <sched.h>
 #include <unistd.h>
 
 #include "path.h"
@@ -704,68 +705,82 @@ static Owner link_owner(const char* host_path, int fd) {
 }
 
 namespace {
-// Linux gives a socket and a FIFO no user xattrs, so the guest owner of a node this kernel
-// created cannot be stored on the node. It is remembered here by (device, inode, type): only
-// those numbers and the owner are kept, never a pointer, so an unlinked node leaves nothing to
-// dereference. The entry is dropped when the node is unlinked, and the least recently used one
-// is reused when the table is full, so creating a node never fails for want of a slot.
-struct CreatorSlot {
-  uint64_t dev;
-  uint64_t ino;
-  uint32_t type;
-  uint32_t uid;
-  uint32_t gid;
-  uint64_t used_at;  // 0: free
-};
-constexpr size_t kCreatorSlots = 256;
-CreatorSlot g_creators[kCreatorSlots];
-uint64_t g_creator_clock;
-std::mutex g_creator_lock;
+// The records live in the shared arena (darwin.h CreatorTable) because each guest is its own
+// Linux process: a node one process creates has to read the same in the next. The lock word is
+// in that shared memory too, so one process writing keeps the others out; a scan of 256 records
+// is short, and a waiter yields rather than burning its slice if the writer was preempted.
+CreatorTable* g_creators = nullptr;
+
+void lock_creators(CreatorTable& t) {
+  for (unsigned spins = 0;; ++spins) {
+    uint32_t free_word = 0;
+    if (t.lock.compare_exchange_weak(free_word, 1u, std::memory_order_acquire))
+      return;
+    if (spins > 32) sched_yield();
+  }
+}
+
+void unlock_creators(CreatorTable& t) { t.lock.store(0, std::memory_order_release); }
 }  // namespace
 
+void use_creator_table(CreatorTable* table) { g_creators = table; }
+
 void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
-  std::lock_guard<std::mutex> guard(g_creator_lock);
+  if (!g_creators) return;
+  CreatorTable& t = *g_creators;
+  lock_creators(t);
   size_t slot = 0;
   for (size_t i = 0; i < kCreatorSlots; ++i) {
-    CreatorSlot& s = g_creators[i];
-    if (!s.used_at) { slot = i; break; }
-    if (s.dev == dev && s.ino == ino && s.type == type) {
-      s.uid = uid;
-      s.gid = gid;
-      s.used_at = ++g_creator_clock;
+    CreatorRecord& r = t.slots[i];
+    if (!r.used_at) { slot = i; break; }
+    if (r.dev == dev && r.ino == ino && r.type == type) {
+      r.uid = uid;
+      r.gid = gid;
+      r.used_at = ++t.clock;
+      unlock_creators(t);
       return;
     }
-    if (s.used_at < g_creators[slot].used_at) slot = i;
+    if (r.used_at < t.slots[slot].used_at) slot = i;
   }
-  CreatorSlot& s = g_creators[slot];
-  s.dev = dev;
-  s.ino = ino;
-  s.type = type;
-  s.uid = uid;
-  s.gid = gid;
-  s.used_at = ++g_creator_clock;
+  CreatorRecord& r = t.slots[slot];
+  r.dev = dev;
+  r.ino = ino;
+  r.type = type;
+  r.uid = uid;
+  r.gid = gid;
+  r.used_at = ++t.clock;
+  unlock_creators(t);
 }
 
 bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid) {
-  std::lock_guard<std::mutex> guard(g_creator_lock);
-  for (const CreatorSlot& s : g_creators) {
-    if (s.used_at && s.dev == dev && s.ino == ino && s.type == type) {
-      if (uid) *uid = s.uid;
-      if (gid) *gid = s.gid;
-      return true;
+  if (!g_creators) return false;
+  CreatorTable& t = *g_creators;
+  lock_creators(t);
+  bool found = false;
+  for (CreatorRecord& r : t.slots) {
+    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
+      if (uid) *uid = r.uid;
+      if (gid) *gid = r.gid;
+      r.used_at = ++t.clock;  // a record in use is not the one the next node evicts
+      found = true;
+      break;
     }
   }
-  return false;
+  unlock_creators(t);
+  return found;
 }
 
 void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
-  std::lock_guard<std::mutex> guard(g_creator_lock);
-  for (CreatorSlot& s : g_creators) {
-    if (s.used_at && s.dev == dev && s.ino == ino && s.type == type) {
-      s.used_at = 0;
-      return;
+  if (!g_creators) return;
+  CreatorTable& t = *g_creators;
+  lock_creators(t);
+  for (CreatorRecord& r : t.slots) {
+    if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
+      r.used_at = 0;
+      break;
     }
   }
+  unlock_creators(t);
 }
 
 // Whether host_path is under the installed apps' directory: at the start of the guest's path,

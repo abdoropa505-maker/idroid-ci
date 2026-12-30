@@ -7,6 +7,7 @@
 //   scripts/test-host.sh
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -57,6 +58,8 @@ int main() {
   char owned[path::kMax], table[path::kMax];
   snprintf(owned, sizeof owned, "%s/owned", path::root());
   snprintf(table, sizeof table, "%s/table", path::root());
+  // The table the kernel allocates in init_ino_cache(), here as the kernel does it.
+  darwin::use_creator_table(shm::make<darwin::CreatorTable>());
   const int owned_fd = open(owned, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
   const int table_fd = open(table, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
   if (owned_fd < 0 || table_fd < 0) {
@@ -158,6 +161,21 @@ int main() {
   expect("the caller is 503", proc::assume_identity(503, 20), 0);
   expect("chmod on another guest's socket", result(call(B_chmod, sock_name, 0600)),
          -darwin::EPERM_);
+  // A socket another process binds is the same record here: the table is in the shared arena,
+  // not in one process's memory. Without that, the parent reads the directory's owner and
+  // refuses its own creator.
+  const pid_t child = fork();
+  if (child == 0) {
+    uint64_t child_fd = 0;
+    _exit(bind_socket_in(&child_fd, "/clock/from-child.sock") ? 0 : 1);
+  }
+  int child_status = 0;
+  const bool waited = child > 0 && waitpid(child, &child_status, 0) == child;
+  expect("a child process bound a socket", waited && WIFEXITED(child_status) &&
+                                             WEXITSTATUS(child_status) == 0, 1);
+  const uint64_t child_name = guest_pages(4096);
+  put_text(child_name, "/clock/from-child.sock");
+  expect("chmod on a socket another process bound", result(call(B_chmod, child_name, 0640)), 0);
   expect("the caller returns to root",
          proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
   close(static_cast<int>(sock));
