@@ -1,0 +1,41 @@
+# Runs the hub test suite of tiann/hapi at a ref, the way the project's own Test workflow does it
+# (bun install --frozen-lockfile, then the hub workspace's typecheck and `bun test`).
+#
+# The repository is an input, so a fork's branch can be checked before a pull request is opened
+# against tiann/hapi. No hapi code lives here; the tests are the checked-out repository's own.
+name: hapi (hub tests)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'Repository to test, as owner/name (a fork is fine)'
+        required: true
+        default: 'tiann/hapi'
+      ref:
+        description: 'Branch, tag or commit SHA in that repository'
+        required: true
+        default: 'main'
+
+permissions:
+  contents: read
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - name: Dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck the hub
+        run: bun run typecheck:hub
+      - name: Hub tests
+        run: bun run test:hub
