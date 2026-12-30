@@ -2041,6 +2041,11 @@ struct NoRecoveryLock {
   }
   void unlock() { word.store(0, std::memory_order_release); }
 };
+struct NoRecoveryHold {
+  explicit NoRecoveryHold(NoRecoveryLock& l) : l_(l) { l_.lock(); }
+  ~NoRecoveryHold() { l_.unlock(); }
+  NoRecoveryLock& l_;
+};
 struct CreatorTable {
   NoRecoveryLock lock;
   uint64_t clock;
@@ -2050,7 +2055,7 @@ CreatorTable* g_creators = nullptr;
 
 void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint32_t gid) {
   if (!g_creators) return;
-  shm::Hold hold(g_creators->lock);
+  NoRecoveryHold hold(g_creators->lock);
   CreatorTable& t = *g_creators;
   size_t slot = kCreatorSlots;
   size_t oldest = 0;
@@ -2079,7 +2084,7 @@ void note_creator(uint64_t dev, uint64_t ino, uint32_t type, uint32_t uid, uint3
 
 bool creator_of(uint64_t dev, uint64_t ino, uint32_t type, uint32_t* uid, uint32_t* gid) {
   if (!g_creators) return false;
-  shm::Hold hold(g_creators->lock);
+  NoRecoveryHold hold(g_creators->lock);
   CreatorTable& t = *g_creators;
   for (CreatorRecord& r : t.slots) {
     if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
@@ -2098,7 +2103,7 @@ void hold_creator_lock() {
 
 void forget_creator(uint64_t dev, uint64_t ino, uint32_t type) {
   if (!g_creators) return;
-  shm::Hold hold(g_creators->lock);
+  NoRecoveryHold hold(g_creators->lock);
   for (CreatorRecord& r : g_creators->slots) {
     if (r.used_at && r.dev == dev && r.ino == ino && r.type == type) {
       r.used_at = 0;
