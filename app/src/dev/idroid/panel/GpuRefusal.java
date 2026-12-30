@@ -106,6 +106,15 @@ final class GpuRefusal {
     }
 
     /**
+     * Does the screen in front of the guest offer to draw on the processor? It does while CPU
+     * rendering has not been allowed, and never on visionOS, where the setup says a GPU is
+     * required instead and there is nothing to choose.
+     */
+    static boolean offersCpu(boolean cpuAllowed, boolean visionOs) {
+        return !cpuAllowed && !visionOs;
+    }
+
+    /**
      * The sentence to show above the probe's log, or null when the log does not say enough to
      * name a reason (the caller keeps the plain refusal message then).
      */

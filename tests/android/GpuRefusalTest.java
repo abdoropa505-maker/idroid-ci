@@ -45,6 +45,15 @@ public class GpuRefusalTest {
             throw new AssertionError("lost the reason: " + taken);
     }
 
+    private static void checkVisionOsNeverOffersTheChoice() {
+        if (GpuRefusal.offersCpu(false, true))
+            throw new AssertionError("visionOS shows a GPU is required, not a choice");
+        if (!GpuRefusal.offersCpu(false, false))
+            throw new AssertionError("a phone that has not allowed CPU rendering is offered it");
+        if (GpuRefusal.offersCpu(true, false))
+            throw new AssertionError("the choice is offered after it was made");
+    }
+
     private static void checkTheGpuNameWinsWhenTheLogHasIt() {
         List<String> lines = Arrays.asList(
                 "gpu-host: Vulkan through the device's own driver",
@@ -98,6 +107,7 @@ public class GpuRefusalTest {
     public static void main(String[] args) {
         checkRefusedNamesTheDeviceAndTheReason();
         checkCpuSentenceOnlyWhenSetupOffersIt();
+        checkVisionOsNeverOffersTheChoice();
         checkTheGpuNameWinsWhenTheLogHasIt();
         checkANameWithAParenthesisIsClosed();
         checkFloorIsNamed();
