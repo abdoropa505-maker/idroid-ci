@@ -1,0 +1,51 @@
+# Compiles one app class with its unit test and runs it, the way the project's own Test workflow
+# does for the same pair (javac, then java). The app's full build moved to Gradle, so the older
+# android-java workflow can no longer get past aapt2; this one needs neither aapt2 nor a manifest
+# and stays useful for the classes that carry their own main().
+name: java (one test)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'Repository to test, as owner/name (a fork is fine)'
+        required: true
+        default: 'tiann/iDroid'
+      ref:
+        description: 'Branch, tag or commit SHA in that repository'
+        required: true
+        default: 'main'
+      files:
+        description: 'Space separated source files: the class under test, then its test'
+        required: true
+        default: 'app/src/dev/idroid/panel/GpuRefusal.java tests/android/GpuRefusalTest.java'
+      test:
+        description: 'Fully qualified test class to run'
+        required: true
+        default: 'dev.idroid.panel.GpuRefusalTest'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile
+        run: |
+          set -e
+          mkdir -p build/java-test
+          javac --release 8 -encoding UTF-8 -Xlint:-options -nowarn \
+            -d build/java-test ${{ inputs.files }}
+      - name: Run
+        run: java -cp build/java-test ${{ inputs.test }}
