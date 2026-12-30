@@ -1,14 +1,20 @@
-# Checks out tiann/iDroid at a ref and runs its host tests on arm64 Linux, the way the
-# repository's own Test workflow does it: the NDK has no arm64 Linux build, so the tests are
-# built on an x86-64 runner and carried to the arm64 one to run there.
-# No iDroid code lives here; the tests are the repository's own.
+# Checks out an iDroid repository at a ref and runs its host tests on arm64 Linux, the way the
+# project's own Test workflow does it: the NDK has no arm64 Linux build, so the tests are built
+# on an x86-64 runner and carried to the arm64 one to run there.
+#
+# The repository is an input, so a fork's branch can be tested before a pull request is opened
+# against tiann/iDroid. No iDroid code lives here; the tests are the checked-out repository's own.
 name: Host tests (arm64)
 
 on:
   workflow_dispatch:
     inputs:
+      repo:
+        description: 'Repository to test, as owner/name (a fork is fine)'
+        required: true
+        default: 'tiann/iDroid'
       ref:
-        description: 'tiann/iDroid ref to check out (branch, tag or commit SHA)'
+        description: 'Branch, tag or commit SHA in that repository'
         required: true
         default: 'main'
   pull_request:
@@ -26,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: tiann/iDroid
+          repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
       - name: NDK
@@ -52,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: tiann/iDroid
+          repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
       - uses: actions/download-artifact@v8
