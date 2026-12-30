@@ -458,20 +458,59 @@ static enum AdhocSignResult signBinary(NSString* path, NSMutableDictionary<NSStr
   BOOL isApp = [dir.pathExtension isEqualToString:@"app"];
   BOOL isAppex = [dir.pathExtension isEqualToString:@"appex"];
   BOOL main = [exe isKindOfClass:NSString.class] && [exe isEqualToString:path.lastPathComponent] &&
-              (isApp || isAppex);
+               ([dir.pathExtension isEqualToString:@"app"] || [dir.pathExtension isEqualToString:@"appex"]);
   BOOL cloudkit = main && allowResign &&
-                  binaryNeedsCloudKit(path, dir, isAppex, appDir, appEntries,
-                                      sharedScan, sharedScanned);
-  struct AdhocSignInfo sign = {ident.UTF8String, kSideloadTeam, NULL, 0, NULL, 0, !allowResign};
+                   binaryNeedsCloudKit(path, dir, isAppex, appDir, appEntries,
+                                       sharedScan, sharedScanned);
+  // An app's or an extension's main executable gets the installer's entitlement set as its whole
+  // set; a file that is not the main executable is signed only when it carries no signature yet.
+  // An app that is already installed keeps the keychain group its saved items belong to, which is
+  // read from the executable the installed copy runs. That group is the keychain access group
+  // only: the shared application group the app was installed with is carried over separately.
+  // A bundle whose main executable the signer cannot sign, such as a Watch companion built for
+  // arm64_32, is left as it shipped: replacement is required only where it can happen.
+  const BOOL replace = main && allowResign && adhoc_file_has_arm64(path.fileSystemRepresentation);
+  NSString *installedExePath = nil;
+  if (replace) {
+    NSString *bundle = [NSClassFromString(@"LSApplicationProxy") applicationProxyForIdentifier:ident].bundleURL.path;
+    // An extension is registered under its containing application, so the lookup above answers
+    // nothing for it: it is found in the containing app's PlugIns by its identifier, and its own
+    // executable is the one read. Without this an update would sign it with a generated group
+    // instead of the one its saved items belong to.
+    if (!bundle.length && [ident containsString:@"."]) {
+      NSString *containerId = [ident substringToIndex:[ident rangeOfString:@"." options:NSBackwardsSearch].location];
+      NSString *plugins = [[NSClassFromString(@"LSApplicationProxy") applicationProxyForIdentifier:containerId].bundleURL.path
+          stringByAppendingPathComponent:@"PlugIns"];
+      NSFileManager *files = NSFileManager.defaultManager;
+      for (NSString *entry in [files contentsOfDirectoryAtPath:plugins error:NULL]) {
+        NSString *candidate = [plugins stringByAppendingPathComponent:entry];
+        NSDictionary *candidateInfo = bundleInfo(candidate, cache);
+        if ([candidateInfo[@"CFBundleIdentifier"] isEqual:ident]) { bundle = candidate; break; }
+      }
+    }
+    NSDictionary *installedInfo = bundle.length ? bundleInfo(bundle, cache) : nil;
+    id installedExe = installedInfo[@"CFBundleExecutable"];
+    if ([installedExe isKindOfClass:NSString.class] && [installedExe length])
+      installedExePath = [bundle stringByAppendingPathComponent:installedExe];
+  }
+  struct AdhocSignInfo sign = {ident.UTF8String, kSideloadTeam, NULL, 0, NULL, 0, !allowResign,
+                                replace};
   uint8_t *xml = NULL, *der = NULL;
-  if (main && !adhoc_app_entitlements_full(kSideloadTeam, ident.UTF8String, NULL, cloudkit,
-                                           &xml, &sign.ents_xml_len, &der, &sign.ents_der_len))
+  // One call: the installer's set, the keychain groups the installed copy carries, and the shared
+  // application group the replacement carries over.
+  if (main && !adhoc_update_entitlements(kSideloadTeam, ident.UTF8String,
+                                         installedExePath.length ? installedExePath.fileSystemRepresentation : NULL,
+                                         NULL, cloudkit, &xml, &sign.ents_xml_len, &der,
+                                         &sign.ents_der_len))
     return ADHOC_SIGN_ERROR;
   sign.ents_xml = xml;
   sign.ents_der = der;
   enum AdhocSignResult result = adhoc_sign_file_info(path.fileSystemRepresentation, &sign);
   free(xml);
   free(der);
+  // A main executable left as it was shipped is an install that did not happen: the app would
+  // keep the entitlements it declared for itself.
+  if (sign.replace_entitlements && result == ADHOC_SIGN_SKIPPED) result = ADHOC_SIGN_ERROR;
   if (main && result == ADHOC_SIGN_SIGNED)
     NSLog(@"%@: signed with the keychain access group %s.%@%@", path.lastPathComponent, kSideloadTeam, ident,
           cloudkit ? @" and CloudKit entitlements" : @"");
