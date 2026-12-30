@@ -1,0 +1,101 @@
+# Compiles the Android app's Java and runs its Java unit tests on an x86-64 Linux runner.
+#
+# The project has no Gradle: scripts/build-apk.sh builds the app with the SDK's command line
+# tools (aapt2 for the resources and R.java, javac for app/src, d8 and apksigner for the APK).
+# This workflow does the Java part of that build only - aapt2, hidden-api, app/src - and then
+# compiles and runs the tests under tests/android and tests/host that carry a main(). It needs
+# no NDK, no device, no Mac and no secret, so it costs a couple of minutes.
+#
+# The repository is an input, so a fork's branch can be checked before a pull request is opened
+# against tiann/iDroid. No iDroid code lives here.
+name: Android (Java)
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'Repository to test, as owner/name (a fork is fine)'
+        required: true
+        default: 'tiann/iDroid'
+      ref:
+        description: 'Branch, tag or commit SHA in that repository'
+        required: true
+        default: 'main'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo || github.repository }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
+          fetch-depth: 1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: App classes
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
+          JAR="$SDK/platforms/android-37.0/android.jar"
+          [ -f "$JAR" ] || JAR="$SDK/platforms/android-37/android.jar"
+          if [ ! -f "$JAR" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" >/dev/null
+            JAR="$SDK/platforms/android-37.0/android.jar"
+          fi
+          test -f "$JAR"
+          BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT" ; echo "android.jar: $JAR"
+          O=build/apk
+          mkdir -p "$O/classes" "$O/hidden-classes" "$O/gen"
+          "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
+          "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml \
+            --java "$O/gen" --version-code 1 --version-name 0.0-ci "$O/res.zip"
+          if [ -d app/hidden-api ]; then
+            javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
+          fi
+          CP="$JAR:$O/hidden-classes"
+          for rj in app/libs/runtime/*.jar; do
+            [ -f "$rj" ] || continue
+            CP="$CP:$rj"
+          done
+          javac --release 8 -Xlint:-options -cp "$CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
+          echo "ANDROID_JAR=$JAR" >> "$GITHUB_ENV"
+          echo "CLASSES=$PWD/$O/classes" >> "$GITHUB_ENV"
+      - name: Java unit tests
+        run: |
+          set -u
+          CP="$CLASSES:$ANDROID_JAR"
+          T=build/java-tests
+          mkdir -p "$T"
+          LIST=""
+          for f in tests/android/*Test.java tests/host/*Test.java; do
+            [ -f "$f" ] || continue
+            grep -q 'public static void main' "$f" || continue
+            LIST="$LIST $f"
+          done
+          echo "test sources: $(echo $LIST | wc -w)"
+          javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $LIST
+          pass=0; fail=0; FAILED=""
+          for f in $LIST; do
+            name="$(basename "$f" .java)"
+            case "$(grep -m1 -o '^package [a-zA-Z0-9_.]*' "$f" | cut -d' ' -f2)" in
+              "") FQCN="$name" ;;
+              *) FQCN="$(grep -m1 -o '^package [a-zA-Z0-9_.]*' "$f" | cut -d' ' -f2).$name" ;;
+            esac
+            if out=$(timeout 180 java -cp "$T:$CP" "$FQCN" 2>&1); then
+              pass=$((pass+1)); echo "ok    $FQCN"
+            else
+              fail=$((fail+1)); FAILED="$FAILED $FQCN"
+              echo "FAIL  $FQCN"; echo "$out" | tail -20
+            fi
+          done
+          echo "passed: $pass  failed: $fail"
+          [ "$fail" = 0 ] || { echo "::error::failed:$FAILED"; exit 1; }
