@@ -3190,9 +3190,12 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       bool rmd = isat && (a[2] & (d::AT_REMOVEDIR_ | d::AT_REMOVEDIR_DATALESS_));
       if (rmd) ILOG(kLoad, "rmdir %s by pid %d", hp, proc::self_pid());
       if (holds_fold_mount(hp)) { *out = Sys::fail(d::EBUSY_); return true; }
+      // lstat, not stat: unlink removes the name, and a link to a tracked node must not take
+      // that node's record with it. The record goes only when the last name of the node does.
       struct stat gone_st{};
-      const bool tracked = !rmd && stat(hp, &gone_st) == 0 &&
-                           (S_ISSOCK(gone_st.st_mode) || S_ISFIFO(gone_st.st_mode));
+      const bool tracked = !rmd && lstat(hp, &gone_st) == 0 &&
+                           (S_ISSOCK(gone_st.st_mode) || S_ISFIFO(gone_st.st_mode)) &&
+                           gone_st.st_nlink <= 1;
       const EventFile gone(fsevents::kDelete, hp);
       *out = rmd ? host(rmdir(hp)) : unlink_file(hp);
       if (!out->err) {

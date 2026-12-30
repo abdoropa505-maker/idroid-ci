@@ -3234,7 +3234,11 @@ bool filter_carplay_peer(int fd, uint32_t peer) {
 // then set its mode, and any other guest is still refused.
 static void note_bound_socket(const Address& addr) {
   if (addr.storage.ss_family != AF_UNIX) return;
-  const char* path = reinterpret_cast<const sockaddr_un&>(addr.storage).sun_path;
+  // A name too long for sun_path is bound under a temporary name and renamed: the node is at
+  // rename_to then, and sun_path no longer names it.
+  const char* path = addr.rename_to.empty()
+                         ? reinterpret_cast<const sockaddr_un&>(addr.storage).sun_path
+                         : addr.rename_to.c_str();
   if (!path[0]) return;
   struct stat st{};
   if (stat(path, &st) != 0 || !S_ISSOCK(st.st_mode)) return;
