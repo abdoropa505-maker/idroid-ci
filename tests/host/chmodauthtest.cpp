@@ -88,6 +88,17 @@ int main() {
   expect("the mode chmod set", guest_mode(owned), 0600);
   expect("fchmod on the caller's own file", result(call(B_fchmod, uint64_t(owned_fd), 0640)), 0);
   expect("the mode fchmod set", guest_mode(owned), 0640);
+  // A no-follow call still reads the owner the file itself records: the held file is read
+  // through its own descriptor, not through the link that names it.
+  const uint64_t at_fdcwd = static_cast<uint64_t>(static_cast<int64_t>(darwin::AT_FDCWD_));
+  expect("chmod with AT_SYMLINK_NOFOLLOW on the caller's own file",
+         result(call(B_fchmodat, at_fdcwd, owned_name, 0640,
+                     uint64_t(darwin::AT_SYMLINK_NOFOLLOW_))), 0);
+  expect("the mode that no-follow call set", guest_mode(owned), 0640);
+  expect("chmod with AT_SYMLINK_NOFOLLOW_ANY on the caller's own file",
+         result(call(B_fchmodat, at_fdcwd, owned_name, 0600,
+                     uint64_t(darwin::AT_SYMLINK_NOFOLLOW_ANY_))), 0);
+  expect("the mode that no-follow-any call set", guest_mode(owned), 0600);
   expect("the caller returns to root",
          proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
 

@@ -3341,7 +3341,11 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         *out = Sys::fail(d::err(fe));
         return true;
       }
-      d::apply_guest_mode(st, held >= 0 ? held_path : hp, -1, follow);
+      // A held regular file or directory is read through its own descriptor: /proc/self/fd/N is
+      // a link to it, so the guest owner and mode are read following that link even when the
+      // call asked for no-follow. A link the call named keeps its own metadata.
+      d::apply_guest_mode(st, held >= 0 ? held_path : hp, -1,
+                          held >= 0 ? !S_ISLNK(st.st_mode) : follow);
       const proc::Cred& cr = proc::cred();
       const uint32_t new_mode = static_cast<uint32_t>(a[isat ? 2 : 1]);
       if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode)) {
