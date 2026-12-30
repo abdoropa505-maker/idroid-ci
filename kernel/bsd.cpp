@@ -1015,6 +1015,12 @@ Sys do_open_impl(ThreadHost* th, int64_t dirfd, uint64_t p, int dflags, int mode
   uint32_t rdev;
   char image[path::kMax];
   if (disk_node(host_path, &raw, &rdev, image)) {
+    // A disk is uid 0, group operator (5), mode 0640 (disk_stat), and the node opens a file
+    // of the host beside the guest tree, which no path policy covers: uid 0 may open one, and
+    // a member of operator only for reading.
+    if (proc::cred().euid != 0 &&
+        ((lflags & O_ACCMODE) != O_RDONLY || proc::cred().egid != 5))
+      return Sys::fail(d::EACCES_);
     forced_cloexec = true;
     int fd = open(image, (lflags & O_ACCMODE) | O_CLOEXEC);
     ILOG(kPath, "open %s (disk image %s) -> %d", host_path, image, fd);
