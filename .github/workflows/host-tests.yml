@@ -1,4 +1,6 @@
-# Checks out tiann/iDroid at a ref and runs its host tests on arm64 Linux.
+# Checks out tiann/iDroid at a ref and runs its host tests on arm64 Linux, the way the
+# repository's own Test workflow does it: the NDK has no arm64 Linux build, so the tests are
+# built on an x86-64 runner and carried to the arm64 one to run there.
 # No iDroid code lives here; the tests are the repository's own.
 name: Host tests (arm64)
 
@@ -14,10 +16,37 @@ on:
 permissions:
   contents: read
 
+env:
+  NDK_VERSION: 29.0.14206865
+
 jobs:
-  host-tests:
-    runs-on: ubuntu-24.04-arm
+  build:
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: tiann/iDroid
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
+          fetch-depth: 1
+      - name: NDK
+        run: |
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          [ -d "$NDK" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          test -d "$NDK"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+      - name: Host tests, built
+        run: scripts/test-host.sh build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-tests
+          path: build/host/
+          if-no-files-found: error
+
+  run:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     env:
       IDROID_TARGET: local
     steps:
@@ -26,14 +55,14 @@ jobs:
           repository: tiann/iDroid
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
-
-      - name: Toolchain
+      - uses: actions/download-artifact@v8
+        with:
+          name: host-tests
+          path: build/host
+      - name: Runner
         run: |
           uname -srm
           getconf PAGESIZE
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential python3 >/dev/null
-          c++ --version | head -1
-
-      - name: Host tests
+          grep -m1 -E '^CPU part' /proc/cpuinfo || true
+      - name: Host tests, run
         run: scripts/test-host.sh
