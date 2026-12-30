@@ -142,6 +142,8 @@ int main() {
   char sock_host[path::kMax];
   snprintf(sock_host, sizeof sock_host, "%s/clock/clock.sock", path::root());
   expect("the mode the creator set on its socket", guest_mode(sock_host), 0666);
+  expect("the caller returns to root",
+         proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone), 0);
   expect("the caller is 503", proc::assume_identity(503, 20), 0);
   expect("chmod on another guest's socket", result(call(B_chmod, sock_name, 0600)),
          -darwin::EPERM_);
