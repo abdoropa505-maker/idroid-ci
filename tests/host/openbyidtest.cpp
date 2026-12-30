@@ -83,7 +83,7 @@ int main() {
   int32_t pair[2] = {fsid, 0};
   memcpy(reinterpret_cast<void*>(at), pair, sizeof pair);
   memcpy(reinterpret_cast<void*>(at + 8), &ino, sizeof ino);
-  const trap::Sys r = call(B_openbyid_np, at, at + 8, O_RDONLY | O_NOFOLLOW);
+  const trap::Sys r = call(B_openbyid_np, at, at + 8, O_RDONLY | O_NOFOLLOW | darwin::O_NOFOLLOW_ANY_);
   expect("openbyid_np finds the file renamed in the cached directory", result(r) >= 0, 1);
   if (!r.err) {
     char got[sizeof payload] = {0};
