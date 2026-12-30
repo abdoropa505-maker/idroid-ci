@@ -78,4 +78,4 @@ jobs:
           echo "--- count: $(ls build/host | wc -l)"
           test -x build/host/modeopentest && echo "modeopentest binary present" || echo "modeopentest binary MISSING"
       - name: Host tests, run
-        run: bash -x scripts/test-host.sh
+        run: scripts/test-host.sh
