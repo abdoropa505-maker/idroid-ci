@@ -96,6 +96,12 @@ final class Gpu {
         }
     }
 
+    /** The SoC the setup screen names when it says which GPU was refused. */
+    private static String soc() {
+        if (Build.VERSION.SDK_INT >= 31) return Build.SOC_MODEL;
+        return Build.HARDWARE;
+    }
+
     private static boolean prefersTurnipSoc() {
         if (android.os.Build.VERSION.SDK_INT < 31) return false;
         String soc = android.os.Build.SOC_MODEL;
@@ -825,6 +831,7 @@ final class Gpu {
     /** The probe's own log, kept short enough to read and paste from the setup screen. */
     static String probeDetail(Context c, Probe outcome) {
         StringBuilder detail = new StringBuilder();
+        List<String> kept = new ArrayList<>();
         // NO_HOST did not run the host or replace a log left by an earlier probe.
         if (outcome != Probe.NO_HOST) {
             File log = new File(Kernel.home(c), "gpu-probe.log");
@@ -840,14 +847,18 @@ final class Gpu {
                     int limit = Math.min(1024, 4096 - detail.length() - (detail.length() > 0 ? 1 : 0));
                     if (limit < 2) break;
                     if (detail.length() > 0) detail.append('\n');
-                    detail.append(line.length() > limit ? line.substring(0, limit - 1) + "…" : line);
+                    String shown = line.length() > limit ? line.substring(0, limit - 1) + "…" : line;
+                    detail.append(shown);
+                    kept.add(shown);
                     if (detail.length() >= 4096) break;
                 }
             } catch (IOException e) {
                 // A missing or unreadable log is a finding too, not another probe.
             }
         }
-        return outcome.name() + "\n" + (detail.length() == 0
+        // A refusal says which GPU it refused and why, before the log it was read from.
+        String reason = outcome == Probe.REFUSED ? GpuRefusal.reason(soc(), kept) : null;
+        return outcome.name() + "\n" + (reason != null ? reason + "\n" : "") + (detail.length() == 0
                 ? c.getString(R.string.gpu_detail_missing) : detail.toString());
     }
 
