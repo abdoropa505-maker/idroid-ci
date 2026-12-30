@@ -70,5 +70,12 @@ jobs:
           uname -srm
           getconf PAGESIZE
           grep -m1 -E '^CPU part' /proc/cpuinfo || true
+      - name: What will run
+        run: |
+          grep -n 'modeopentest' scripts/test-host.sh || echo "no modeopentest line in scripts/test-host.sh"
+          echo "--- build/host entries ---"
+          ls build/host | tr '\n' ' '; echo
+          echo "--- count: $(ls build/host | wc -l)"
+          test -x build/host/modeopentest && echo "modeopentest binary present" || echo "modeopentest binary MISSING"
       - name: Host tests, run
         run: scripts/test-host.sh
