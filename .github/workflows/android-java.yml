@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$O/classes" "$O/hidden-classes" "$O/gen"
           "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
           # The package name lives in app/build.gradle.kts (namespace), not in the manifest.
-          PKG="$(grep -m1 -o 'namespace *= *"[^"]*"' app/build.gradle.kts | sed 's/.*"\\(.*\\)"/\\1/')"
+          PKG="$(sed -n 's/.*namespace *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
           [ -n "$PKG" ] || PKG=dev.idroid.panel
           "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml \
             --rename-manifest-package "$PKG" \
