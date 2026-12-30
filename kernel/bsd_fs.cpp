@@ -4554,10 +4554,10 @@ namespace idroid::darwin {
 // Installs the three hooks above into darwin's, which apply_guest_mode reads: the table and its
 // lock live here because this file owns the shared arena.
 void init_creator_table() {
-  if (g_creators) return;
-  g_creators = shm::make<CreatorTable>();
-  g_note_creator = note_creator;
-  g_creator_of = creator_of;
-  g_forget_creator = forget_creator;
+  if (trap::g_creators) return;
+  trap::g_creators = shm::make<trap::CreatorTable>();
+  g_note_creator = trap::note_creator;
+  g_creator_of = trap::creator_of;
+  g_forget_creator = trap::forget_creator;
 }
 }  // namespace idroid::darwin
