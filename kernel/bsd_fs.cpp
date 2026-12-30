@@ -2906,12 +2906,6 @@ int32_t volume_dev(int fd) {
 // length of 0 removes the ACL). The ACL is the owner's and root's to change, and not while the
 // file may not change. The file is read, authorized and changed as in do_setattrlist: through
 // the name of `held`, which no other thread may close. 0 or a Darwin errno.
-// Whether the host records this file's guest owner: it cannot for a link, a socket or a FIFO,
-// whose owner apply_guest_mode takes from their directory (darwin.h).
-bool chmod_owner_recorded(const struct stat& st) {
-  return !S_ISLNK(st.st_mode) && !S_ISSOCK(st.st_mode) && !S_ISFIFO(st.st_mode);
-}
-
 int fchmod_extended(int held, uint32_t uid, uint32_t gid, int32_t mode, const void* acl, size_t acl_len) {
   if (uid == proc::kAuthIdNone) uid = 0xffffffffu;
   if (gid == proc::kAuthIdNone) gid = 0xffffffffu;
@@ -2937,7 +2931,7 @@ int fchmod_extended(int held, uint32_t uid, uint32_t gid, int32_t mode, const vo
   if (mode != -1 &&
       cred::chmod_denied(cr.euid, st.st_uid,
                          proc::in_group(cr, gid != 0xffffffffu ? gid : st.st_gid, cr.egid),
-                         static_cast<uint32_t>(mode), chmod_owner_recorded(st)))
+                         static_cast<uint32_t>(mode)))
     return d::EPERM_;
   if (acl && ((cr.euid != 0 && st.st_uid != cr.euid) || (d::get_guest_flags(file, -1) & kNoChange)))
     return d::EPERM_;
@@ -3342,8 +3336,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       d::apply_guest_mode(st, held >= 0 ? held_path : hp, -1, follow);
       const proc::Cred& cr = proc::cred();
       const uint32_t new_mode = static_cast<uint32_t>(a[isat ? 2 : 1]);
-      if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode,
-                             chmod_owner_recorded(st))) {
+      if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode)) {
         if (held >= 0) close(held);
         *out = Sys::fail(d::EPERM_);
         return true;
@@ -3361,7 +3354,8 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       if (sandbox::fd_denied(fd, true)) { *out = Sys::fail(d::EPERM_); return true; }
       // Held, so a descriptor closed and opened again by another thread cannot have its file's
       // mode changed with this one's permission. A full descriptor table must not take fchmod
-      // away: without the held reference the caller's own descriptor is authorized and changed.
+      // away: the caller's own descriptor is authorized and changed, and checked to still name
+      // the file that was authorized before the change goes through.
       const int held = hold_file(fd);
       const int target = held >= 0 ? held : fd;
       if (d::is_read_only_fd(target)) { if (held >= 0) close(held); *out = Sys::fail(d::EROFS_); return true; }
@@ -3377,8 +3371,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       d::apply_guest_mode(st, held_path, -1);
       const proc::Cred& cr = proc::cred();
       const uint32_t new_mode = static_cast<uint32_t>(a[1]);
-      if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode,
-                             chmod_owner_recorded(st))) {
+      if (cred::chmod_denied(cr.euid, st.st_uid, proc::in_group(cr, st.st_gid, cr.egid), new_mode)) {
         if (held >= 0) close(held);
         *out = Sys::fail(d::EPERM_);
         return true;

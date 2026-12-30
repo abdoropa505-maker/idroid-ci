@@ -48,9 +48,8 @@ void logf(const char* fmt, ...) {
 }  // namespace idroid
 
 // bsd_fs.cpp's dispatcher, and the guest memory its path arguments point at (this test's own).
-namespace idroid {
-bool fs_call(trap::Ctx& c, int n, const uint64_t* a, trap::Sys* out);
-namespace trap {
+namespace idroid::trap {
+bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out);
 bool copy_in(void* dst, uint64_t src, size_t n) {
   memcpy(dst, reinterpret_cast<const void*>(src), n);
   return true;
@@ -59,8 +58,7 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
   memcpy(reinterpret_cast<void*>(dst), src, n);
   return true;
 }
-}  // namespace trap
-}  // namespace idroid
+}  // namespace idroid::trap
 
 using namespace idroid;
 using namespace idroid::trap;

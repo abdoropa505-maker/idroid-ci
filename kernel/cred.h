@@ -72,12 +72,13 @@ inline constexpr uint32_t kSetGroupId = 02000u;
 
 // XNU's vnode_authattr rule for a mode change (kern/vfs_syscalls.c chmod_internal): only the
 // file's owner or the superuser sets its mode, and the set-group-ID bit needs the caller in the
-// file's group. A link, socket or FIFO has no owner the host can record (darwin.h
-// apply_guest_mode gives it its directory's), so for those only the set-group-ID bit is checked.
+// file's group. Every file has an owner here, the one apply_guest_mode reports: a link, socket or
+// FIFO has none the host can record, and takes its directory's (darwin.h), which is the owner the
+// guest is told the file has and so the one that may change it.
 inline bool chmod_denied(uint32_t euid, uint32_t file_uid, bool caller_in_file_group,
-                         uint32_t new_mode, bool owner_recorded) {
+                         uint32_t new_mode) {
   if (euid == 0) return false;
-  if (owner_recorded && file_uid != euid) return true;
+  if (file_uid != euid) return true;
   return (new_mode & kSetGroupId) != 0 && !caller_in_file_group;
 }
 
