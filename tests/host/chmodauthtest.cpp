@@ -198,7 +198,10 @@ int main() {
       waitpid(holder, &held_status, 0);
     }
     signal(SIGALRM, [](int) {
-      printf("FAIL the records' lock was not recovered from a dead holder\n");
+      // stderr, flushed: _exit() does not flush stdout, and the line is the whole point of the
+      // deadline when the lock never comes back.
+      fprintf(stderr, "FAIL the records' lock was not recovered from a dead holder\n");
+      fflush(stderr);
       _exit(1);
     });
     alarm(5);
