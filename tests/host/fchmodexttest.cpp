@@ -208,6 +208,36 @@ int main() {
   close(fd);
   unlink(path);
 
+  // The mode is the owner's, through the dispatcher as through the call: a caller that is not
+  // the file's recorded owner is refused, and the owner itself is not.
+  {
+    char owned[512];
+    snprintf(owned, sizeof owned, "%s/owner-check", dir);
+    const int f = open(owned, O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    if (f < 0) fatal("open %s: %s", owned, strerror(errno));
+    path::set_root(dir);
+    Ctx c{nullptr, nullptr};
+    Sys out;
+    const char* guest = "/owner-check";
+    uint64_t by_name[2] = {reinterpret_cast<uint64_t>(const_cast<char*>(guest)), 0600};
+    uint64_t by_fd[2] = {static_cast<uint64_t>(f), 0640};
+    check(darwin::set_owner(nullptr, f, 502, 20) == 0, "the file is recorded as 502's");
+    check(proc::assume_identity(501, 20) == 0, "the caller is 501");
+    check(fs_call(c, B_chmod, by_name, &out) && out.err == darwin::EPERM_,
+          "chmod on another user's file is EPERM");
+    check(fs_call(c, B_fchmod, by_fd, &out) && out.err == darwin::EPERM_,
+          "fchmod on another user's file is EPERM");
+    check(darwin::set_owner(nullptr, f, 501, 20) == 0, "the file is recorded as the caller's");
+    check(fs_call(c, B_chmod, by_name, &out) && out.err == 0,
+          "chmod on the caller's own file changes its mode");
+    check(fs_call(c, B_fchmod, by_fd, &out) && out.err == 0,
+          "fchmod on the caller's own file changes its mode");
+    check(proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone) == 0, "the caller returns to root");
+    close(f);
+    unlink(owned);
+    path::set_root("/");
+  }
+
   // A full descriptor table must not take a mode change away: chmod authorizes and changes the
   // name it resolved, and fchmod the descriptor it was given, each without a descriptor of its
   // own to hold.
