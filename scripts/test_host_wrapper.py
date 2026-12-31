@@ -163,6 +163,7 @@ EXPECTED_HOST_ORDER = [
     "stacklayouttest",
     "writenofollowtest",
     "disknodeopentest",
+    "chmodauthtest",
     "workqtest",
     "locktest",
 ]
