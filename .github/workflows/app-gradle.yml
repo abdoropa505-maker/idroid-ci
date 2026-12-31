@@ -26,21 +26,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.repo }}
           ref: ${{ inputs.ref }}
           fetch-depth: 1
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Compile the app
         run: |
           set -e
           chmod +x ./gradlew
           # compileDebugKotlin بيكومپايل Kotlin بس. ملفات app/src الـJava بتتكومپايل في
-          # compileDebugJavaWithJavac، والـworkflow ده كان بيطلع أخضر وغلطة Java في التطبيق
-          # مش متشافة. الاتنين مع بعض هو اللي معناها «التطبيق بيتكومپايل».
+          # compileDebugJavaWithJavac، والـworkflow ده كان بيطلع أخضر وغلطة Java مش متشافة.
           ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac
