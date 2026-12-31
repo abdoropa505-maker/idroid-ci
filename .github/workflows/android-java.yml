@@ -59,6 +59,11 @@ jobs:
             ran=$((ran+1))
           done
           echo "plain JVM tests run: $ran"
+          # صفر اختبار مش نجاح: لو المسارين اتنقلوا أو الملفات اتشالت، الخطوة كانت بتطلع خضرا
+          # وهي ماشغلتش ولا اختبار. ده اللي حصل قبل كده لما الـjvm job طلع أخضر على شجرة مفيهاش الكود.
+          [ "$ran" -gt 0 ] || {
+            echo "::error::no plain JVM test ran: none of the pairs is on this tree"
+            exit 1; }
 
   java:
     runs-on: ubuntu-latest
@@ -121,7 +126,8 @@ jobs:
           echo "CLASSES=${DIRS#:}" >> "$GITHUB_ENV"
       - name: Java unit tests
         run: |
-          set -u
+          # -e مش موجودة قبل كده، ففشل javac كان بيعدي والخطوة تكمل لحد ما تلاقي fail=0.
+          set -eu
           CP="$CLASSES:$ANDROID_JAR"
           T=build/java-tests
           mkdir -p "$T"
@@ -145,8 +151,15 @@ jobs:
           "
           # A branch that does not carry one of these files yet still runs the rest of them.
           PRESENT=""
-          for f in $TESTS; do [ -f "$f" ] && PRESENT="$PRESENT $f"; done
+          MISSING=""
+          for f in $TESTS; do
+            if [ -f "$f" ]; then PRESENT="$PRESENT $f"; else MISSING="$MISSING $f"; fi
+          done
           TESTS="$PRESENT"
+          # ملف اختبار مش موجود مايتخطاش في صمت: الاسم بيتطبع كتحذير في اللوج، والخطوة بتقع
+          # لو مفيش ولا اختبار اشتغل. مقارنة مع الـbase (عشان نفرّق بين فرع قديم واختبار
+          # اتشال من الـPR) محتاجة fetch للـbase، ودي مش متعملة هنا.
+          [ -z "$MISSING" ] || echo "::warning::test files not on this tree:$MISSING"
           echo "test sources: $(echo $TESTS | wc -w)"
           javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $TESTS
           pass=0; fail=0; FAILED=""
@@ -163,3 +176,5 @@ jobs:
           done
           echo "passed: $pass  failed: $fail"
           [ "$fail" = 0 ] || { echo "::error::failed:$FAILED"; exit 1; }
+          # صفر اختبار كان بيطلع أخضر ("passed: 0  failed: 0")، وفشل javac نفسه كان بيتوه.
+          [ "$pass" -gt 0 ] || { echo "::error::no test ran: the listed test files are not on this tree"; exit 1; }

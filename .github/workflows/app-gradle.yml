@@ -40,4 +40,7 @@ jobs:
         run: |
           set -e
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:compileDebugKotlin
+          # compileDebugKotlin بيكومپايل Kotlin بس. ملفات app/src الـJava بتتكومپايل في
+          # compileDebugJavaWithJavac، والـworkflow ده كان بيطلع أخضر وغلطة Java في التطبيق
+          # مش متشافة. الاتنين مع بعض هو اللي معناها «التطبيق بيتكومپايل».
+          ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac
