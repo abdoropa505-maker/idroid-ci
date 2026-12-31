@@ -92,8 +92,14 @@ jobs:
           # The package name lives in app/build.gradle.kts (namespace), not in the manifest.
           PKG="$(sed -n 's/.*namespace *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
           [ -n "$PKG" ] || PKG=dev.idroid.panel
-          "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml \
-            --rename-manifest-package "$PKG" \
+          # aapt2 link refuses a manifest with no package attribute, and this project keeps the
+          # name in build.gradle.kts (namespace) and leaves the attribute out of the file. Give the
+          # linker a copy that carries it; the manifest in the tree is not touched, and a manifest
+          # that already has the attribute is copied through unchanged.
+          MAN="$O/AndroidManifest.xml"
+          awk -v pkg="$PKG" '{ if (!d && /<manifest/) o=1; if (o && />/) { if (!/package=/) sub(/>/, " package=\"" pkg "\">"); d=1; o=0 } print }' app/AndroidManifest.xml > "$MAN"
+          grep -q 'package="' "$MAN"
+          "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$MAN" \
             --java "$O/gen" --version-code 1 --version-name 0.0-ci "$O/res.zip"
           if [ -d app/hidden-api ]; then
             javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
