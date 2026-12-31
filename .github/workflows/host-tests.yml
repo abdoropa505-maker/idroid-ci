@@ -27,6 +27,7 @@ env:
 
 jobs:
   build:
+    if: hashFiles('gradlew') != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -51,6 +52,7 @@ jobs:
 
   run:
     needs: build
+    if: hashFiles('gradlew') != ''
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
