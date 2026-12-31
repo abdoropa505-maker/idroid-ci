@@ -112,6 +112,29 @@ jobs:
           done
           echo "ANDROID_JAR=$JAR" >> "$GITHUB_ENV"
           echo "CLASSES=${DIRS#:}" >> "$GITHUB_ENV"
+      - name: R ids
+        run: |
+          set -e
+          CP="$CLASSES:$ANDROID_JAR"
+          mkdir -p build/rids/dev/idroid/panel
+          cat > build/rids/dev/idroid/panel/RIds.java <<'EOF'
+          package dev.idroid.panel;
+          public class RIds {
+              public static void main(String[] a) {
+                  System.out.println("gpu_ok=" + R.string.gpu_ok
+                      + " gpu_unsupported=" + R.string.gpu_unsupported
+                      + " gpu_apps=" + R.string.gpu_apps
+                      + " gpu_apps_device=" + R.string.gpu_apps_device
+                      + " gpu_experimental=" + R.string.gpu_experimental);
+                  for (Device d : Device.values())
+                      System.out.println(d + " YES=" + Gpu.Probe.YES.message(d, false)
+                          + " APPS=" + Gpu.Probe.APPS.message(d, false)
+                          + " EXP=" + Gpu.Probe.EXPERIMENTAL.message(d, false));
+              }
+          }
+          EOF
+          javac -d build/rids -cp "$CP" build/rids/dev/idroid/panel/RIds.java
+          java -cp "build/rids:$CP" dev.idroid.panel.RIds
       - name: Java unit tests
         run: |
           set -u
