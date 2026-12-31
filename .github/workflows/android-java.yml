@@ -89,7 +89,11 @@ jobs:
           # "package Dialogs does not exist". Gradle compiles both, and it is what
           # scripts/build-apk.sh runs for the APK itself.
           export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
-          ./gradlew --no-daemon --console=plain :app:compileDebugJavaWithJavac || {
+          # Non-final resource ids put zeros in the compile R jar, and a test that compares two R
+          # ids then compares 0 with 0: GpuDriverTest read "successful probe marked unsupported".
+          # Final ids put the real ones in the jar, which is what a test wants to see.
+          ./gradlew --no-daemon --console=plain -Pandroid.nonFinalResIds=false \
+            :app:compileDebugJavaWithJavac :app:processDebugResources || {
             echo "::error::the compile failed or the task does not exist; the tasks that compile are:"
             ./gradlew --no-daemon --console=plain :app:tasks --all 2>&1 | grep -iE 'compile.*(java|kotlin)' | head -20
             exit 1; }
@@ -101,7 +105,10 @@ jobs:
             DIRS="$DIRS:$PWD/$d"
           done
           # R is a jar of its own here, and the tests that name a resource need it on the path.
-          for j in $(find build/gradle/app -name 'R.jar' 2>/dev/null); do
+          # The jar processDebugResources writes carries the real ids; the one generateDebugRFile
+          # writes can carry zeros. Put the real one first so it is the R the tests resolve.
+          for j in $(find build/gradle/app -name 'R.jar' -path '*compile_and_runtime*' 2>/dev/null) \
+                   $(find build/gradle/app -name 'R.jar' -not -path '*compile_and_runtime*' 2>/dev/null); do
             DIRS="$DIRS:$PWD/$j"
           done
           echo "R jars: $(find build/gradle/app -name 'R.jar' 2>/dev/null | tr '\n' ' ')"
@@ -112,29 +119,6 @@ jobs:
           done
           echo "ANDROID_JAR=$JAR" >> "$GITHUB_ENV"
           echo "CLASSES=${DIRS#:}" >> "$GITHUB_ENV"
-      - name: R ids
-        run: |
-          set -e
-          CP="$CLASSES:$ANDROID_JAR"
-          mkdir -p build/rids/dev/idroid/panel
-          cat > build/rids/dev/idroid/panel/RIds.java <<'EOF'
-          package dev.idroid.panel;
-          public class RIds {
-              public static void main(String[] a) {
-                  System.out.println("gpu_ok=" + R.string.gpu_ok
-                      + " gpu_unsupported=" + R.string.gpu_unsupported
-                      + " gpu_apps=" + R.string.gpu_apps
-                      + " gpu_apps_device=" + R.string.gpu_apps_device
-                      + " gpu_experimental=" + R.string.gpu_experimental);
-                  for (Device d : Device.values())
-                      System.out.println(d + " YES=" + Gpu.Probe.YES.message(d, false)
-                          + " APPS=" + Gpu.Probe.APPS.message(d, false)
-                          + " EXP=" + Gpu.Probe.EXPERIMENTAL.message(d, false));
-              }
-          }
-          EOF
-          javac -d build/rids -cp "$CP" build/rids/dev/idroid/panel/RIds.java
-          java -cp "build/rids:$CP" dev.idroid.panel.RIds
       - name: Java unit tests
         run: |
           set -u
