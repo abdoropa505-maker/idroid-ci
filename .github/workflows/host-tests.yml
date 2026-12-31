@@ -27,7 +27,9 @@ env:
 
 jobs:
   build:
-    if: hashFiles('gradlew') != ''
+    # These jobs need the repository and ref as inputs; a run in this repository itself
+    # has neither, so it skips them instead of checking out a tree that has no gradlew.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -52,7 +54,9 @@ jobs:
 
   run:
     needs: build
-    if: hashFiles('gradlew') != ''
+    # These jobs need the repository and ref as inputs; a run in this repository itself
+    # has neither, so it skips them instead of checking out a tree that has no gradlew.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
