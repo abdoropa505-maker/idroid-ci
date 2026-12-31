@@ -31,6 +31,7 @@ jobs:
   # and the resources are not part of what it checks, and building them first can fail on a
   # branch for reasons the test would never see.
   jvm:
+    if: hashFiles('gradlew') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -61,6 +62,7 @@ jobs:
           echo "plain JVM tests run: $ran"
 
   java:
+    if: hashFiles('gradlew') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
