@@ -49,6 +49,7 @@ jobs:
           T=build/jvm-tests
           mkdir -p "$T"
           PAIRS="app/src/dev/idroid/panel/GpuRefusal.java:tests/android/GpuRefusalTest.java:dev.idroid.panel.GpuRefusalTest"
+          PAIRS="$PAIRS app/src/dev/idroid/panel/EdgeRoom.java:tests/android/EdgeRoomTest.java:dev.idroid.panel.EdgeRoomTest"
           ran=0
           for pair in $PAIRS; do
             src="$(echo "$pair" | cut -d: -f1)"; tst="$(echo "$pair" | cut -d: -f2)"; cls="$(echo "$pair" | cut -d: -f3)"
