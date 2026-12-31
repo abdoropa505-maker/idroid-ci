@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
@@ -46,7 +46,7 @@ jobs:
           echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
       - name: Host tests, built
         run: scripts/test-host.sh build
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: host-tests
           path: build/host/
@@ -62,12 +62,12 @@ jobs:
     env:
       IDROID_TARGET: local
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: host-tests
           path: build/host
@@ -83,5 +83,10 @@ jobs:
           ls build/host | tr '\n' ' '; echo
           echo "--- count: $(ls build/host | wc -l)"
           test -x build/host/modeopentest && echo "modeopentest binary present" || echo "modeopentest binary MISSING"
+          # الخطوة دي كانت بتطبع «MISSING» وترجع صفر: artifact فاضي كان بيعدي. مجلد فاضي =
+          # مفيش حاجة هتتشغّل.
+          [ "$(ls build/host | wc -l)" -gt 0 ] || {
+            echo "::error::the host-tests artifact is empty: nothing would run"
+            exit 1; }
       - name: Host tests, run
         run: scripts/test-host.sh
