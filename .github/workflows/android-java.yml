@@ -84,34 +84,34 @@ jobs:
             JAR="$SDK/platforms/android-37.0/android.jar"
           fi
           test -f "$JAR"
-          BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
-          echo "build-tools: $BT" ; echo "android.jar: $JAR"
-          O=build/apk
-          mkdir -p "$O/classes" "$O/hidden-classes" "$O/gen"
-          "$BT/aapt2" compile --dir app/res -o "$O/res.zip"
-          # The package name lives in app/build.gradle.kts (namespace), not in the manifest.
-          PKG="$(sed -n 's/.*namespace *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
-          [ -n "$PKG" ] || PKG=dev.idroid.panel
-          # aapt2 link refuses a manifest with no package attribute, and this project keeps the
-          # name in build.gradle.kts (namespace) and leaves the attribute out of the file. Give the
-          # linker a copy that carries it; the manifest in the tree is not touched, and a manifest
-          # that already has the attribute is copied through unchanged.
-          MAN="$O/AndroidManifest.xml"
-          awk -v pkg="$PKG" '{ if (!d && /<manifest/) o=1; if (o && />/) { if (!/package=/) sub(/>/, " package=\"" pkg "\">"); d=1; o=0 } print }' app/AndroidManifest.xml > "$MAN"
-          grep -q 'package="' "$MAN"
-          "$BT/aapt2" link --debug-mode -o "$O/base.apk" -I "$JAR" --manifest "$MAN" \
-            --java "$O/gen" --version-code 1 --version-name 0.0-ci "$O/res.zip"
-          if [ -d app/hidden-api ]; then
-            javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
-          fi
-          CP="$JAR:$O/hidden-classes"
-          for rj in app/libs/runtime/*.jar; do
-            [ -f "$rj" ] || continue
-            CP="$CP:$rj"
+          # The app is Java and Kotlin together, and its Java calls Kotlin's types (Update, Dialogs,
+          # dev.idroid.panel.ui), so a javac-only step can never compile app/src: it stops on
+          # "package Dialogs does not exist". Gradle compiles both, and it is what
+          # scripts/build-apk.sh runs for the APK itself.
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          ./gradlew --no-daemon --console=plain :app:compileDebugJavaWithJavac || {
+            echo "::error::the compile failed or the task does not exist; the tasks that compile are:"
+            ./gradlew --no-daemon --console=plain :app:tasks --all 2>&1 | grep -iE 'compile.*(java|kotlin)' | head -20
+            exit 1; }
+          # The test step's classpath: every class directory that compile produced, the Kotlin
+          # classes beside the Java ones and the hidden-api module among them.
+          DIRS=""
+          for d in $(find build/gradle/app app/hidden-api/build -type d \
+                       \( -path '*javac/*/classes' -o -path '*kotlin-classes*' \) 2>/dev/null); do
+            DIRS="$DIRS:$PWD/$d"
           done
-          javac --release 8 -Xlint:-options -cp "$CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
+          # R is a jar of its own here, and the tests that name a resource need it on the path.
+          for j in $(find build/gradle/app -name 'R.jar' 2>/dev/null); do
+            DIRS="$DIRS:$PWD/$j"
+          done
+          echo "R jars: $(find build/gradle/app -name 'R.jar' 2>/dev/null | tr '\n' ' ')"
+          [ -n "$DIRS" ] || { echo "::error::Gradle produced no class directories"; exit 1; }
+          echo "class directories:"
+          echo "${DIRS#:}" | tr ':' '\n' | while read -r d; do
+            echo "  $d: $(find "$d" -name '*.class' | wc -l) classes"
+          done
           echo "ANDROID_JAR=$JAR" >> "$GITHUB_ENV"
-          echo "CLASSES=$PWD/$O/classes" >> "$GITHUB_ENV"
+          echo "CLASSES=${DIRS#:}" >> "$GITHUB_ENV"
       - name: Java unit tests
         run: |
           set -u
