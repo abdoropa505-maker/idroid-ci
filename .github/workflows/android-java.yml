@@ -37,12 +37,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -63,7 +63,7 @@ jobs:
           done
           echo "plain JVM tests run: $ran"
           # صفر اختبار مش نجاح: لو المسارين اتنقلوا أو الملفات اتشالت، الخطوة كانت بتطلع خضرا
-          # وهي ماشغلتش ولا اختبار. ده اللي حصل قبل كده لما الـjvm job طلع أخضر على شجرة مفيهاش الكود.
+          # وهي ماشغلتش ولا اختبار.
           [ "$ran" -gt 0 ] || {
             echo "::error::no plain JVM test ran: none of the pairs is on this tree"
             exit 1; }
@@ -75,12 +75,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: ${{ inputs.ref || github.event.pull_request.head.sha || 'main' }}
           fetch-depth: 1
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
@@ -162,9 +162,8 @@ jobs:
             if [ -f "$f" ]; then PRESENT="$PRESENT $f"; else MISSING="$MISSING $f"; fi
           done
           TESTS="$PRESENT"
-          # ملف اختبار مش موجود مايتخطاش في صمت: الاسم بيتطبع كتحذير في اللوج، والخطوة بتقع
-          # لو مفيش ولا اختبار اشتغل. مقارنة مع الـbase (عشان نفرّق بين فرع قديم واختبار
-          # اتشال من الـPR) محتاجة fetch للـbase، ودي مش متعملة هنا.
+          # ملف اختبار مش موجود مايتخطاش في صمت: الاسم بيتطبع كتحذير، والخطوة بتقع لو مفيش
+          # ولا اختبار اشتغل. مقارنة مع الـbase محتاجة fetch، ودي مش متعملة هنا.
           [ -z "$MISSING" ] || echo "::warning::test files not on this tree:$MISSING"
           echo "test sources: $(echo $TESTS | wc -w)"
           javac --release 8 -Xlint:-options -cp "$CP" -d "$T" $TESTS
